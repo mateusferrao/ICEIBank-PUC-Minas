@@ -1,7 +1,8 @@
 # Rascunho das respostas do Sprint 3
 
 As respostas são escritas fase a fase, com base no comportamento **medido** nos
-testes de ponta a ponta (`docs/sprint3/e2e/`). Na Fase 6 elas vão para o
+testes de ponta a ponta (`docs/sprint3/e2e/`). Os números da Parte A à C vêm da
+última execução de `e2e/fase1_bully.py` (`docs/sprint3/e2e/fase1-bully.md`). Na Fase 6 elas vão para o
 RESPOSTAS.md, revisadas pelo aluno. Todos os números abaixo vêm do container Linux
 de validação. No Windows os tempos podem ser diferentes. Ver AMBIENTE.md.
 
@@ -27,12 +28,23 @@ o pedido falha, e ela se declara líder. Pouco depois a 2 sobe, faz a eleição 
 não acha ninguém maior e também se declara líder. O TORNOU_LIDER da 2, com época
 maior, substitui o anterior nas outras agências.
 
-Nas 5 subidas simultâneas medidas (`e2e/fase1-bully.md`):
-- houve de 1 a 4 eleições iniciadas;
-- houve 1 ou 2 TORNOU_LIDER;
-- a convergência saiu sempre na 2, entre 1,5 s e 2,0 s depois de os processos serem lançados.
+Na subida do jeito da tarefa (3 terminais abertos com uns segundos de diferença),
+o log mostra exatamente isso:
 
-O algoritmo garante a convergência, não que não haja líderes intermediários.
+| Época | TORNOU_LIDER | Por quê |
+|---|---|---|
+| 1 | 0 | ainda estava sozinha |
+| 2 | 1 | a 2 ainda não existia |
+| 3 | 2 | maior ID; as outras aceitaram |
+
+Foram 3 líderes e 2 trocas antes de estabilizar, com 9 mensagens HTTP de eleição e
+coordenador. Quando as 3 sobem ao mesmo tempo, quase não há líder intermediária.
+Nas 5 rodadas medidas houve 1 TORNOU_LIDER, da 2, e de 1 a 4 eleições iniciadas,
+estáveis em cerca de 2 s. Dois motivos:
+- cada agência espera um pequeno atraso com jitter antes da primeira eleição;
+- se o COORDENADOR da 2 chega durante esse atraso, a agência nem faz a eleição dela.
+
+O algoritmo garante a convergência, não que não haja líderes intermediárias.
 
 **3. `/bully/eleicao` sem autenticação é um problema real neste projeto?**
 
@@ -68,8 +80,13 @@ que já morreu. No Sprint 4, isso significaria transações paradas esperando um
 coordenador que não existe.
 
 Medimos com os 3 s do roteiro:
-- matando a líder (SIGKILL), as outras duas concordaram na nova líder entre 1,1 s e 2,0 s (média 1,5 s, em 5 quedas). A porta recusa a conexão na hora, então a detecção depende só de quando cai o próximo heartbeat (entre 0 e 3 s);
-- com a líder **congelada** (SIGSTOP: o processo existe, mas não responde), a troca levou cerca de 3,5 s, porque entra também o timeout de 1 s.
+- **Líder morta (SIGKILL).** As outras duas ficaram estáveis na nova líder entre 0,2 s e 3,2 s, com média de 1,4 s em 5 quedas. A porta recusa a conexão na hora, então a detecção depende só de quando cai o próximo heartbeat (entre 0 e 3 s), mais a eleição.
+- **Líder congelada (SIGSTOP).** O processo existe, mas não responde. A troca levou 3,7 s, porque entra também o timeout de 1 s.
+- **Heartbeat de 0,5 s** (`BULLY_HEARTBEAT_S=0.5`). O failover caiu para 0,3–0,4 s, com 6 vezes mais requisições.
+
+Na nossa implementação o custo do heartbeat em regime é de cerca de 4 GET a cada
+3 s nas 3 agências. A líder também confere a própria liderança (regra 4b das
+DECISOES).
 
 Um heartbeat bem-sucedido não grava evento nem mexe no relógio (critério AC-HB, verificado em 10 s de heartbeats). O custo dele fica só na rede.
 
@@ -96,8 +113,9 @@ A agência confunde "lenta" com "morta":
 - a eleição acha que ninguém maior respondeu e a agência se declara líder, mesmo com a líder verdadeira viva.
 
 O resultado é uma troca de líder desnecessária, e por um tempo podem existir duas
-"líderes". O teste `test_rede_lenta_acima_do_timeout_parece_queda` reproduz isso:
-atraso de 0,5 s com timeout de 0,2 s gera LIDER_NAO_RESPONDEU sem queda nenhuma.
+"líderes". Duas reproduções:
+- **Teste unitário** `test_rede_lenta_acima_do_timeout_parece_queda`: atraso de 0,5 s com timeout de 0,2 s gera LIDER_NAO_RESPONDEU sem queda nenhuma.
+- **E2E**: a líder 2 ficou viva mas parada por 3,5 s (SIGSTOP e SIGCONT). As outras confundiram lenta com morta, a 1 se elegeu, e quando a 2 voltou ela retomou a liderança. Foram 2 TORNOU_LIDER sem nenhuma agência ter caído.
 
 O sistema se recupera porque, quando a lentidão passa:
 - o COORDENADOR de ID menor é recusado pela agência maior que está viva;
@@ -116,16 +134,17 @@ certeza lento de morto.
 
 **1. Quantas trocas na tempestade da subida, e qual o custo?**
 
-Nas 5 subidas simultâneas medidas, a liderança mudou de mãos **no máximo 1 vez**
-antes de estabilizar:
-- duas rodadas tiveram 2 TORNOU_LIDER: uma agência menor se declarou e a 2 assumiu logo depois;
-- três rodadas tiveram só 1 TORNOU_LIDER, a da 2.
+Depende de como as agências sobem.
 
-Houve de 1 a 4 eleições iniciadas por rodada. A tempestade é pequena aqui porque os
-3 processos do uvicorn levam tempos parecidos para subir e a eleição inicial espera
-um pequeno atraso com jitter. Com agências subindo em momentos mais espalhados, ela
-cresce. Na execução completa do E2E (várias quedas e retornos), o histórico
-registrou 23 eleições, 21 TORNOU_LIDER e 15 trocas de agência líder.
+**Subindo em 3 terminais com uns segundos de diferença** (como na tarefa), o
+`historico_lideranca.py` mostrou:
+- 3 eleições iniciadas;
+- 3 TORNOU_LIDER, na ordem 0 → 1 → 2;
+- **2 trocas** de líder antes de estabilizar;
+- 9 mensagens HTTP de eleição e coordenador.
+
+**Subindo as 3 ao mesmo tempo**, em 5 rodadas, houve 0 trocas: só a 2 se declarou.
+Mesmo assim houve de 1 a 4 eleições iniciadas.
 
 O resultado final não muda, mas há custo real:
 - mensagens extras (ELEICAO, COORDENADOR e as respostas);

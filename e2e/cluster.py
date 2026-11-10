@@ -161,6 +161,7 @@ class Relatorio:
         self.titulo = titulo
         self.linhas: list[tuple[str, bool, str]] = []
         self.notas: list[str] = []
+        self.anexos: list[tuple[str, str]] = []
         self.inicio = datetime.now(FUSO)
 
     def checar(self, descricao: str, ok: bool, detalhe: str = "") -> bool:
@@ -171,6 +172,10 @@ class Relatorio:
     def nota(self, texto: str) -> None:
         self.notas.append(texto)
         print(f"[nota] {texto}")
+
+    def anexar(self, titulo: str, texto: str) -> None:
+        """Saída real (terminal) que vai inteira para o relatório, num bloco de código."""
+        self.anexos.append((titulo, texto.rstrip()))
 
     @property
     def falhas(self) -> int:
@@ -189,7 +194,7 @@ class Relatorio:
             "| # | Verificação | Resultado | Detalhe |",
             "|---|---|---|---|",
         ]
-        def limpo(t: str, n: int = 300) -> str:
+        def limpo(t: str, n: int = 700) -> str:
             t = t.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
             return t if len(t) <= n else t[:n] + "…"
         for n, (d, ok, det) in enumerate(self.linhas, 1):
@@ -197,5 +202,7 @@ class Relatorio:
             partes.append(f"| {n} | {d} | {'OK' if ok else '**FALHOU**'} | {det} |")
         if self.notas:
             partes += ["", "## Observações e medições", ""] + [f"- {n}" for n in self.notas]
+        for titulo, texto in self.anexos:
+            partes += ["", f"## {titulo}", "", "```", texto, "```"]
         caminho.parent.mkdir(parents=True, exist_ok=True)
         caminho.write_text("\n".join(partes) + "\n", encoding="utf-8")

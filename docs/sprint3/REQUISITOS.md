@@ -39,7 +39,7 @@ emulador.
 | G7 | Commits pequenos e incrementais **ao longo das 3 semanas**, com as mensagens sugeridas em cada parte. Risco: commits feitos pela IA concentrados em poucos dias; o histórico do Sprint 2 já caiu todo em 05/10/2026, e o Sprint 1 avaliava "histórico incremental ao longo do sprint". Mitigação: commits pequenos por parte e push ao fim de cada fase; os ajustes do aluno no Android e os prints oficiais ficam como commits dele | 4.4 | todas | [ ] |
 | G8 | Uso de IA **declarado** na entrega, e o aluno capaz de explicar e defender cada trecho (`docs/sprint3/DEFESA.md`) | cabeçalho | 6 | [ ] |
 | G9 | Ambiente de referência do aluno: Windows + PowerShell, `flutter doctor` sem erros críticos, emulador Android ou dispositivo físico | 4 | 6 | PENDENTE-ANDROID |
-| G10 | Regressão: tudo dos Sprints 1 e 2 segue funcionando (JWT, posse, partição, mensageria, DLQ, idempotência, `mesclar_logs.py`, frontend) | — | todas | [ ] |
+| G10 | Regressão: tudo dos Sprints 1 e 2 segue funcionando (JWT, posse, partição, mensageria, DLQ, idempotência, `mesclar_logs.py`, frontend). Verificado a cada fase; o `demo-sprint2.ps1` sobe as agências com `BULLY=0` | — | todas | [~] Fases 0 e 1 ok |
 
 ## NG — O que o sprint deliberadamente NÃO resolve (não implementar)
 
@@ -52,36 +52,37 @@ emulador.
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| A1 | Ao eleger, envia ELEICAO a todas as agências de ID maior | 1 | [ ] |
-| A2 | Nenhuma resposta → vira líder e envia COORDENADOR a todas | 1 | [ ] |
-| A3 | Alguma maior respondeu → espera (a maior conduz). Reforço da revisão (DECISOES, regra 3): se o COORDENADOR não chegar em `T_COORD`, faz nova eleição | 1 | [ ] |
-| A4 | Ao receber ELEICAO de ID menor → responde 200 (OK implícito) e inicia a própria eleição | 1 | [ ] |
-| A5 | Resultado: a de maior ID entre as ativas vira líder (ressalva: durante a renúncia da funcionalidade adicional, X2, a agência que renunciou não se candidata até o prazo acabar) | 1 | [ ] |
-| A6 | Rotas `POST /bully/eleicao {origemId, vetorEnvio}`, `POST /bully/coordenador {liderId, vetorEnvio}`, `GET /bully/lider` → `{idAgencia, liderAtual}` (decisão D7: as duas POST exigem token de serviço; GET é público) | 1 | [ ] |
-| A7 | `TIMEOUT` de 1 s; flag de eleição em andamento | 1 | [ ] |
-| A8 | Eleição disparada ao subir, com o servidor já ouvindo | 1 | [ ] |
-| A9 | Eventos no log com relógio vetorial: `ELEICAO_INICIADA {idAgencia}`, `ELEICAO_RECEBIDA {de, minhaId}`, `TORNOU_LIDER {idAgencia}`, `LIDER_ANUNCIADO {liderId, agencia}` (os `detalhes` do roteiro, mais `epoca`). ELEICAO e COORDENADOR levam `vetorEnvio` (regra de envio), e quem recebe aplica a regra de recebimento. Eventos extras deste projeto: `ELEICAO_ENVIADA`, `COORDENADOR_ENVIADO` (o `ao_enviar` fica no log, para a reconstrução do relógio), `ELEICAO_SEM_COORDENADOR`, `COORDENADOR_REJEITADO`, `COORDENADOR_IGNORADO`, `LIDER_DIVERGENTE`, `BULLY_TOKEN_RECUSADO` | 1 | [ ] |
-| A11 | Reforço da revisão (DECISOES, regra 4): COORDENADOR de ID menor que o meu é recusado (e eu me elejo) | 1 | [ ] |
-| A10 | Tarefa 5.4: subir as 3, consultar `/bully/lider` nas 3 (comandos `Invoke-RestMethod` do roteiro), concordância na 2, observar a "tempestade" | 1 | [ ] |
+| A1 | Ao eleger, envia ELEICAO a todas as agências de ID maior | 1 | [x] |
+| A2 | Nenhuma resposta → vira líder e envia COORDENADOR a todas | 1 | [x] |
+| A3 | Alguma maior respondeu → espera (a maior conduz). Reforço da revisão (DECISOES, regra 3): se o COORDENADOR não chegar em `T_COORD`, faz nova eleição | 1 | [x] |
+| A4 | Ao receber ELEICAO de ID menor → responde 200 (OK implícito) e inicia a própria eleição | 1 | [x] |
+| A5 | Resultado: a de maior ID entre as ativas vira líder (ressalva: durante a renúncia da funcionalidade adicional, X2, a agência que renunciou não se candidata até o prazo acabar) | 1 | [x] |
+| A6 | Rotas `POST /bully/eleicao {origemId, vetorEnvio}`, `POST /bully/coordenador {liderId, vetorEnvio}`, `GET /bully/lider` → `{idAgencia, liderAtual}`. Decisão D7: as duas POST exigem token de serviço, e GET é público. Decisão D27: o GET devolve também `epoca` e `emEleicao` | 1 | [x] |
+| A7 | `TIMEOUT` de 1 s; flag de eleição em andamento | 1 | [x] |
+| A8 | Eleição disparada ao subir, com o servidor já ouvindo | 1 | [x] |
+| A9 | Eventos no log com relógio vetorial: `ELEICAO_INICIADA {idAgencia}`, `ELEICAO_RECEBIDA {de, minhaId}`, `TORNOU_LIDER {idAgencia}`, `LIDER_ANUNCIADO {liderId, agencia}` (os `detalhes` do roteiro, mais `epoca`). ELEICAO e COORDENADOR levam `vetorEnvio` (regra de envio), e quem recebe aplica a regra de recebimento. Eventos extras deste projeto: `ELEICAO_ENVIADA`, `COORDENADOR_ENVIADO` (o `ao_enviar` fica no log, para a reconstrução do relógio), `ELEICAO_SEM_COORDENADOR`, `COORDENADOR_REJEITADO`, `COORDENADOR_IGNORADO`, `LIDER_REANUNCIADO` (D27), `LIDER_DIVERGENTE`, `BULLY_TOKEN_RECUSADO` | 1 | [x] |
+| A11 | Reforço da revisão (DECISOES, regra 4): COORDENADOR de ID menor que o meu é recusado (e eu me elejo) | 1 | [x] |
+| A10 | Tarefa 5.4: subir as 3, consultar `/bully/lider` nas 3 (comandos `Invoke-RestMethod` do roteiro), concordância na 2, observar a "tempestade" | 1 | [x] (e2e/fase1-bully.md) |
 
 ## B — Heartbeat e failover (seção 6)
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| B1 | `verificar_lider`: sem líder → elege; sou a líder → nada; senão `GET {lider}/bully/lider` com timeout; falha → `LIDER_NAO_RESPONDEU {liderAtual, agencia}`, esquece a líder e elege | 1 | [ ] |
-| B6 | Reforço da revisão (regra 4): o heartbeat confere se a líder ainda se diz líder; se não, reelege (`LIDER_DIVERGENTE`) | 1 | [ ] |
-| B2 | Heartbeat a cada 3 s (padrão), iniciado após a eleição inicial | 1 | [ ] |
-| B3 | Tarefa 6.3: derrubar a líder → as 2 restantes concordam na de maior ID entre as vivas | 1 | [ ] |
-| B4 | Tarefa 6.3 passo 6: religar a derrubada → retoma a liderança se tiver ID maior | 1 | [ ] |
-| B5 | (Critério de aceite da revisão) heartbeat bem-sucedido não registra evento nem avança o vetor | 1 | [ ] |
+| B1 | `verificar_lider`: sem líder → elege; sou a líder → nada; senão `GET {lider}/bully/lider` com timeout; falha → `LIDER_NAO_RESPONDEU {liderAtual, agencia}` (mais `erro`, o tipo da falha), esquece a líder e elege | 1 | [x] |
+| B6 | Reforço da revisão (regra 4): o heartbeat confere se a líder ainda se diz líder; se não, reelege (`LIDER_DIVERGENTE`) | 1 | [x] |
+| B7 | Reforço da revisão (regra 4b, desvio da 6.1): a líder também confere a própria liderança (agência maior viva, ou época mais nova em outra agência). Evita liderança dividida depois de congelamento ou empate de época | 1 | [x] |
+| B2 | Heartbeat a cada 3 s (padrão), iniciado após a eleição inicial | 1 | [x] |
+| B3 | Tarefa 6.3: derrubar a líder → as 2 restantes concordam na de maior ID entre as vivas | 1 | [x] |
+| B4 | Tarefa 6.3 passo 6: religar a derrubada → retoma a liderança se tiver ID maior | 1 | [x] |
+| B5 | (Critério de aceite da revisão) heartbeat bem-sucedido não registra evento nem avança o vetor | 1 | [x] |
 
 ## C — Histórico de lideranças (seção 7)
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| C1 | Script `agencia/historico_lideranca.py` lê os logs das 3 agências e filtra `ELEICAO_INICIADA`, `ELEICAO_RECEBIDA`, `TORNOU_LIDER`, `LIDER_ANUNCIADO`, `LIDER_NAO_RESPONDEU` | 1 | [ ] |
-| C2 | Imprime "Histórico de eventos de eleição" e "Linha do tempo de líderes" (a partir dos `TORNOU_LIDER`, usando `detalhes.idAgencia`). O roteiro ordena por `horaParede`; aqui a ordem é (soma do vetor, `horaParede`), a mesma do `mesclar_logs.py`, coerente com a resposta do Sprint 2 sobre relógio físico | 1 | [ ] |
-| C3 | Tarefa 7.2: a linha do tempo mostra líder inicial → queda → nova líder | 1 | [ ] |
+| C1 | Script `agencia/historico_lideranca.py` lê os logs das 3 agências e filtra `ELEICAO_INICIADA`, `ELEICAO_RECEBIDA`, `TORNOU_LIDER`, `LIDER_ANUNCIADO`, `LIDER_NAO_RESPONDEU` | 1 | [x] |
+| C2 | Imprime "Histórico de eventos de eleição" e "Linha do tempo de líderes" (a partir dos `TORNOU_LIDER`, usando `detalhes.idAgencia`). O histórico segue a ordem do roteiro (`horaParede`), em hora local, e confere com o vetor quantas "inversões causais" essa ordem tem (esperado: 0). A linha do tempo é ordenada pela época (D27), com as quedas encaixadas e as reeleições marcadas. Há um resumo com a tempestade da subida (pergunta 7.3). `--completo` mostra também os eventos de envio | 1 | [x] |
+| C3 | Tarefa 7.2: a linha do tempo mostra líder inicial → queda → nova líder | 1 | [x] |
 
 ## D — App Flutter: fluxo bancário + painel (seção 8)
 

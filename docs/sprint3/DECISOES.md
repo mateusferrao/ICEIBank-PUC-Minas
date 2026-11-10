@@ -81,6 +81,22 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
   - Pausa quando o app vai para segundo plano.
 - **D19 — Dispositivo oficial.** Emulador Android, com host padrão `10.0.2.2`, que é o localhost do PC visto de dentro do emulador. Uma tela de configuração permite trocar host e OFFSET.
 
+- **D27 — Época de liderança (parte obrigatória, Fase 1).** A época nasceu na Fase 1, como reforço do Bully, e não na funcionalidade adicional. Cada liderança nova recebe uma época maior que todas as que a agência já viu, e isso dá três coisas:
+  - o anúncio de uma época mais velha que a da líder atual é ignorado (anúncio atrasado de uma agência que já caiu);
+  - o reanúncio da mesma líder mantém a época e fica no log como `LIDER_REANUNCIADO`, não como `TORNOU_LIDER`;
+  - a época é restaurada do log e, ao subir, perguntada às outras agências.
+
+  `GET /bully/lider` devolve `{idAgencia, liderAtual, epoca, emEleicao}`. Os dois primeiros campos são os do roteiro, e os outros dois são acréscimos. A renúncia (D23) reaproveita a época.
+- **D28 — Detalhes do Bully que vieram das revisões da Fase 1.**
+  - Os pares usam `127.0.0.1`, e não `localhost`, como host padrão: no Windows, `localhost` pode resolver primeiro para IPv6 (`::1`), e o uvicorn só escuta em IPv4.
+  - O login (Argon2, cerca de 65 ms) roda numa thread do FastAPI. Dentro do event loop, uma rajada de logins travava a líder por mais de 1 s, e as outras achavam que ela tinha caído.
+  - O log de acesso do uvicorn esconde os `GET /bully/lider` que respondem 200, porque eram várias linhas a cada 3 s. `BULLY_LOG_HEARTBEAT=1` mostra de novo.
+  - `BULLY_HEARTBEAT_S` e `BULLY_TIMEOUT_S` podem ser trocados por variável de ambiente, para experimentar a pergunta 6.4-1. O padrão continua o do roteiro (3 s / 1 s). Isso **não** é a funcionalidade adicional.
+  - Na rota `/bully/eleicao`, a agência do token tem de ser a mesma da mensagem (senão 403) e `origemId` tem de ser menor que o meu ID (senão 400). Época e vetor têm limite máximo (422).
+  - Quem recebeu OK espera o COORDENADOR por `T_COORD = 2 × timeout = 2 s`, mas a espera acaba assim que o anúncio chega.
+  - Se o token for recusado (`JWT_SECRET` diferente), a agência espera cada vez mais entre as eleições (backoff), em vez de entrar em laço.
+  - Erros inesperados, como um JSON inválido de outra agência, não matam o heartbeat.
+
 ## Funcionalidade adicional e entrega
 
 - **D23 — Funcionalidade adicional: renúncia da líder.** Substitui a "eleição sob demanda", que foi descartada porque com tudo no ar reelegia sempre a mesma líder.
@@ -91,7 +107,7 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
 
     Fora da renúncia, vale a regra do roteiro: vence a maior ID ativa.
   - Inclui:
-    - **época** (term) de liderança, carregada no COORDENADOR, igual nas 3 agências e restaurada do log
+    - **época** (term) de liderança, que já existe desde a Fase 1 (D27); a renúncia só a reaproveita, carregada no COORDENADOR, igual nas 3 agências e restaurada do log
     - cooldown com resposta 429
     - evento `LIDER_RENUNCIOU`
     - botão no app
@@ -110,7 +126,16 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
 2. **Eleição inicial depois do socket.** O uvicorn roda o lifespan antes de abrir o socket. Por isso a eleição inicial é agendada com um pequeno atraso.
 3. **Espera pelo coordenador.** Quem recebeu OK espera o COORDENADOR por `T_COORD`; se ele não chegar, elege de novo.
 4. **Visão dividida.** Um COORDENADOR de ID menor que o meu é rejeitado. O heartbeat confere que a líder ainda se diz líder.
-5. **Bully desligado nos testes antigos.** O Bully é opt-in em `criar_app`. Os testes antigos continuam sem Bully e sem HTTP real.
+4b. **A líder também confere a própria liderança** (desvio da seção 6.1, onde a líder "não verifica nada"). A cada heartbeat, a líder faz GET `/bully/lider` nas outras, sem mexer no relógio. Ela se candidata de novo em dois casos:
+   - existe uma agência de ID maior viva;
+   - alguém conhece uma liderança numa época **maior** que a dela.
+
+   Os testes mostraram dois casos de liderança dividida permanente que isso fecha:
+   - a líder congela (pausa do processo, sem cair) e volta se achando líder;
+   - duas líderes ficam na mesma época e o anúncio da maior se perde.
+
+   Custo: o tráfego de heartbeat em regime dobra (cerca de 4 GET a cada 3 s nas 3 agências).
+5. **Bully desligado nos testes antigos.** O Bully vem ligado por padrão (`criar_app(bully=True)`). As fixtures dos Sprints 1 e 2 passam `bully=False` e continuam sem HTTP real. Fora dos testes, `BULLY=0` também desliga o Bully: o `demo-sprint2.ps1` usa isso para repetir o Sprint 2 exatamente como foi entregue.
 6. **Ordem das checagens no sync.** 404 → 403 → chave → validação → comparação → aplicação, sem `await` entre comparar e aplicar. Mesma chave com outra operação (impressão digital da D22) dá 422. Só respostas de sucesso ficam guardadas.
 7. **Erro 500 com CORS.** Um erro 500 passa a sair com cabeçalho CORS. Sem isso, na web ele parece queda de rede.
 8. **Simulação de agência inacessível.** Nos cenários offline, a agência inacessível é simulada sem reiniciar o processo (bloqueio de rede ou `kill -STOP`), porque as contas ficam só em memória e se perdem num reinício.
