@@ -3,7 +3,10 @@
 Útil para as evidências do Sprint 2: dá para ver a mensagem retida na fila da agência
 fora do ar e as mensagens guardadas nas dead-letter queues, sem abrir o painel web.
 
-Usa a API de gerenciamento do RabbitMQ (HTTPS, mesma credencial da RABBITMQ_URL).
+Usa a API de gerenciamento do RabbitMQ, com a mesma credencial da RABBITMQ_URL:
+- RabbitMQ local (localhost/127.0.0.1, plugin rabbitmq_management) -> http://<host>:15672/api
+- qualquer outro host (CloudAMQP, amqps:// ou amqp://) -> https://<host>/api
+Para outro endereço, defina RABBITMQ_API_URL (ex.: http://localhost:15672/api).
 
 Uso:
     python ver_filas.py
@@ -25,7 +28,11 @@ def _api() -> tuple[str, str, tuple[str, str]]:
         sys.exit("Defina RABBITMQ_URL (variável de ambiente ou arquivo .env na raiz do repositório).")
     u = urlparse(url)
     vhost = unquote(u.path.lstrip("/")) or "/"
-    return f"https://{u.hostname}/api", vhost, (unquote(u.username), unquote(u.password))
+    base = os.environ.get("RABBITMQ_API_URL")
+    if not base:
+        local = u.hostname in ("localhost", "127.0.0.1", "::1")
+        base = f"http://{u.hostname}:15672/api" if local else f"https://{u.hostname}/api"
+    return base.rstrip("/"), vhost, (unquote(u.username or "guest"), unquote(u.password or "guest"))
 
 
 def main() -> None:
