@@ -20,8 +20,10 @@
 # -CapturarPrints: salva sozinho os prints de terminal em evidencias/sprint3/.
 #   Windows: organiza as janelas (capturar-janelas.ps1). Linux: tela inteira do X
 #   (import -window root), entao rode num X so com as janelas do demo.
+# -SegurarSegundos N: com -CapturarPrints, espera N s depois de cada print (para a
+#   gravacao do video dar tempo de ler a tela).
 # O arquivo e ASCII de proposito: o Windows PowerShell 5.1 le .ps1 sem BOM como ANSI.
-param([switch]$SemPausas, [switch]$CapturarPrints)
+param([switch]$SemPausas, [switch]$CapturarPrints, [int]$SegurarSegundos = 0)
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -62,6 +64,7 @@ function Print-Linux($arquivo) {
 function Pausa($texto, $arquivo = $null, $modo = "tela-cheia") {
   if ($CapturarPrints -and $arquivo) {
     if ($NoLinux) { Print-Linux $arquivo } else { Capturar-Print $arquivo $modo }
+    if ($SegurarSegundos -gt 0) { Start-Sleep -Seconds $SegurarSegundos }
     return
   }
   if ($SemPausas -or $CapturarPrints) { return }
@@ -96,8 +99,11 @@ function Subir-Agencia($id) {
     Set-Content -Path $arq -Value @(
       "Set-Location '$PSScriptRoot'", "`$env:AGENCIA_ID = '$id'", "`$env:RABBITMQ_URL = '$($env:RABBITMQ_URL)'",
       "& '$PY' -m uvicorn src.main:app --port $porta")
+    # O xterm precisa de um locale UTF-8 que exista na libc (C.UTF-8), senao mostra
+    # os acentos quebrados. A cultura do pwsh (datas) ja foi lida ao iniciar.
+    if (-not $env:LC_ALL) { $env:LC_ALL = "C.UTF-8" }
     $janelas[$id] = Start-Process xterm -PassThru -ArgumentList ("-T `"Agencia $id`" -geometry 100x14+980+$y " +
-      "-fa Monospace -fs 9 -e pwsh -NoProfile -File `"$arq`"")
+      "-u8 -fa Monospace -fs 9 -e pwsh -NoProfile -File `"$arq`"")
   } else {
     $estilo = "Normal"
     if ($SemPausas) { $estilo = "Minimized" }
