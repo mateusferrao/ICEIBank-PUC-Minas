@@ -42,10 +42,18 @@ class SessaoNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Chamado quando a agência responde 401.
-  void marcarExpirada() {
+  /// Por que expirou (para a tela de login dizer a verdade, revisão da Fase 4).
+  bool operacaoRecusadaAoExpirar = false;
+  int pendentesAoExpirar = 0;
+
+  /// Chamado quando a agência responde 401. `operacaoRecusada`: foi uma escrita
+  /// online que voltou 401 (ela não foi feita). `pendentes`: operações na fila,
+  /// que continuam guardadas e saem depois do login.
+  void marcarExpirada({bool operacaoRecusada = false, int pendentes = 0}) {
     if (expirada) return;
     expirada = true;
+    operacaoRecusadaAoExpirar = operacaoRecusada;
+    pendentesAoExpirar = pendentes;
     token = null;
     api.token = null;
     _box.delete('token');

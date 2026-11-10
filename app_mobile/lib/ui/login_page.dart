@@ -24,7 +24,17 @@ class _LoginPageState extends State<LoginPage> {
     super.initState();
     final sessao = context.read<SessaoNotifier>();
     _usuario.text = sessao.usuario ?? '';
-    if (sessao.expirada) _erro = 'Sessão expirada: a última operação não foi feita. Faça login novamente.';
+    if (sessao.expirada) {
+      final n = sessao.pendentesAoExpirar;
+      _erro = [
+        'Sessão expirada. Faça login novamente.',
+        if (sessao.operacaoRecusadaAoExpirar) 'A última operação não foi feita.',
+        if (n > 0)
+          '${n == 1 ? 'Sua operação pendente continua guardada' : 'Suas $n operações pendentes continuam guardadas'} '
+              'neste aparelho e ${n == 1 ? 'será enviada' : 'serão enviadas'} sozinha${n == 1 ? '' : 's'} depois que você '
+              'entrar. Não precisa refazer.',
+      ].join(' ');
+    }
   }
 
   @override

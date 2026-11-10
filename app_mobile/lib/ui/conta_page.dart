@@ -89,11 +89,26 @@ class _ContaPageState extends State<ContaPage> {
         mostrar: (r) => _resultadoTransf = r, limparSeOk: _valorTransf);
   }
 
+  /// Uma mensagem velha não pode contradizer a tela (revisão da Fase 4): o aviso
+  /// "guardado como pendente" some quando aquela pendência sai da fila ou entra em
+  /// conflito, e um "sem conexão" some quando a conexão volta.
+  Resultado? _atual(Resultado? r, ContasNotifier contas) {
+    if (r == null) return null;
+    if (r.pendente && r.chavePendencia != null) {
+      final ainda = contas.pendencias.any((p) => p.chave == r.chavePendencia && p.ativa);
+      if (!ainda) return null;
+    }
+    if (r.porFaltaDeConexao && !contas.semConexao && !contas.agenciaSemResposta(widget.idConta)) return null;
+    return r;
+  }
+
   @override
   Widget build(BuildContext context) {
     final contas = context.watch<ContasNotifier>();
     final conta = contas.contas[widget.idConta];
     final pendentes = contas.pendenciasDa(widget.idConta);
+    final ativas = pendentes.where((p) => p.ativa).length;
+    final sincronizadas = contas.sincronizadasDa(widget.idConta);
     return Scaffold(
       appBar: AppBar(title: Text('Conta ${widget.idConta}')),
       body: ListView(
@@ -103,22 +118,36 @@ class _ContaPageState extends State<ContaPage> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Saldo', style: Theme.of(context).textTheme.labelLarge),
+                Text('Saldo confirmado pela agência', style: Theme.of(context).textTheme.labelLarge),
                 Semantics(
                   identifier: 'conta-saldo',
                   child: Text(conta == null ? '—' : reais(conta.saldo),
                       style: Theme.of(context).textTheme.headlineMedium),
                 ),
-                if (pendentes.any((p) => p.ativa))
+                if (ativas > 0)
                   Semantics(
                     identifier: 'conta-provisorio',
                     liveRegion: true,
                     child: Text('Saldo provisório: ${reais(contas.saldoProvisorio(widget.idConta)!)} '
-                        '(com ${pendentes.where((p) => p.ativa).length} operação(ões) pendente(s) de sincronização)',
+                        '(com ${plural(ativas, 'operação pendente', 'operações pendentes')} de sincronização)',
                         style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w500)),
                   ),
                 if (contas.semConexao)
-                  const Text('Sem conexão: último saldo conhecido.', style: TextStyle(color: Colors.blueGrey)),
+                  Semantics(
+                    identifier: 'conta-sem-conexao',
+                    child: const Text('Sem conexão: último saldo conhecido.', style: TextStyle(color: Colors.blueGrey)),
+                  )
+                else if (contas.agenciaSemResposta(widget.idConta))
+                  Semantics(
+                    identifier: 'conta-sem-conexao',
+                    child: Text(
+                        'A agência ${Ambiente.agenciaDe(widget.idConta)} não respondeu: último saldo conhecido. '
+                        'Depósitos e saques ficam pendentes e são enviados quando ela voltar.',
+                        style: const TextStyle(color: Colors.blueGrey)),
+                  ),
+                if (contas.contasInexistentes.contains(widget.idConta))
+                  const Text('Esta conta não existe mais na agência. Remova as pendências abaixo.',
+                      style: TextStyle(color: Colors.red)),
                 const SizedBox(height: 4),
                 Semantics(
                   identifier: 'conta-vetor',
@@ -170,13 +199,34 @@ class _ContaPageState extends State<ContaPage> {
               ),
             ),
           ]),
-          MensagemResultado(_resultadoOperacao, identificador: 'conta-msg'),
+          MensagemResultado(_atual(_resultadoOperacao, contas), identificador: 'conta-msg'),
           if (pendentes.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text('Operações pendentes', style: Theme.of(context).textTheme.titleMedium),
             for (var i = 0; i < pendentes.length; i++)
               _CartaoPendencia(key: ValueKey(pendentes[i].chave), pendencia: pendentes[i], indice: i),
           ],
+          if (sincronizadas.isNotEmpty)
+            Semantics(
+              identifier: 'conta-sincronizada',
+              liveRegion: true,
+              child: Card(
+                color: Colors.green.shade50,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(Icons.cloud_done, color: Colors.green.shade800),
+                      const SizedBox(width: 8),
+                      Text('Pendências já enviadas à agência',
+                          style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.w500)),
+                    ]),
+                    for (final s in sincronizadas)
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Text(s)),
+                  ]),
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
           Text('Transferência', style: Theme.of(context).textTheme.titleMedium),
           const Text('Para qualquer conta, de qualquer agência. Entre agências, o crédito chega pelo RabbitMQ.'),
@@ -206,7 +256,7 @@ class _ContaPageState extends State<ContaPage> {
               label: const Text('Transferir'),
             ),
           ),
-          MensagemResultado(_resultadoTransf, identificador: 'transf-msg'),
+          MensagemResultado(_atual(_resultadoTransf, contas), identificador: 'transf-msg'),
         ],
       ),
     );
@@ -223,9 +273,12 @@ class _CartaoPendencia extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final contas = context.read<ContasNotifier>();
+    final contas = context.watch<ContasNotifier>();
     final p = pendencia;
+    final ocupado = contas.decidindo(p.chave);
     final (rotulo, cor, icone) = switch (p.estado) {
+      EstadoPendencia.pendente when contas.aguardaDecisao(p) =>
+        ('aguardando sua decisão sobre a operação anterior', Colors.deepOrange, Icons.pause_circle),
       EstadoPendencia.pendente => ('pendente de sincronização', Colors.deepOrange, Icons.schedule),
       EstadoPendencia.sincronizando => ('sincronizando...', Colors.blue, Icons.sync),
       EstadoPendencia.conflito => ('em conflito: não aplicada', Colors.red, Icons.warning_amber),
@@ -253,7 +306,9 @@ class _CartaoPendencia extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                       'Saldo real agora: ${reais((real['saldo'] as num).toDouble())} · sua operação: '
-                      '${p.nome.toLowerCase()} de ${reais(p.valor)}. Reaplicar aplica sobre o saldo real.',
+                      '${p.nome.toLowerCase()} de ${reais(p.valor)}.\n'
+                      'Vetor que o app conhecia: ${p.vetorConhecido} · vetor atual da conta: ${real['vetorAtual']}'
+                      '${p.conflitoEm == null ? '' : ' · recusada às ${hora(DateTime.parse(p.conflitoEm!))}'}.',
                       style: const TextStyle(fontWeight: FontWeight.w500)),
                 ),
               ),
@@ -261,13 +316,15 @@ class _CartaoPendencia extends StatelessWidget {
               if (p.estado == EstadoPendencia.conflito)
                 Semantics(
                   identifier: 'reaplicar-$indice',
-                  child: FilledButton(onPressed: () => contas.reaplicar(p.chave), child: const Text('Reaplicar')),
+                  child: FilledButton(
+                      onPressed: ocupado ? null : () => _confirmarReaplicar(context, contas),
+                      child: const Text('Reaplicar')),
                 ),
               if (p.estado != EstadoPendencia.sincronizando)
                 Semantics(
                   identifier: 'descartar-$indice',
                   child: TextButton(
-                    onPressed: () => contas.descartar(p.chave),
+                    onPressed: ocupado ? null : () => contas.descartar(p.chave),
                     child: Text(switch (p.estado) {
                       EstadoPendencia.pendente => 'Cancelar',
                       EstadoPendencia.erro => 'Remover',
@@ -280,5 +337,36 @@ class _CartaoPendencia extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Reaplicar é uma operação nova sobre o saldo real: a pessoa vê o resultado
+  /// antes de confirmar (e o aviso, se a operação talvez já tenha entrado).
+  Future<void> _confirmarReaplicar(BuildContext context, ContasNotifier contas) async {
+    final p = pendencia;
+    final saldoReal = ((p.contaReal ?? contas.contas[p.conta]?.paraJson())?['saldo'] as num?)?.toDouble();
+    final depois = saldoReal == null ? null : ((saldoReal * 100).round() + (p.efeito * 100).round()) / 100;
+    final insuficiente = depois != null && depois < 0;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${p.nome} de ${reais(p.valor)} agora?'),
+        content: Semantics(identifier: 'reaplicar-dialogo', child: Text([
+          if (saldoReal != null) 'Saldo real: ${reais(saldoReal)}.',
+          if (depois != null && !insuficiente) 'Depois: ${reais(depois)}.',
+          if (insuficiente) 'O saldo real não cobre este saque: a agência vai recusar.',
+          if (p.talvezAplicada)
+            'Atenção: um envio anterior desta operação ficou sem resposta. Confira no saldo real se ela já não '
+                'entrou antes de reaplicar.',
+        ].join('\n'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Voltar')),
+          Semantics(
+            identifier: 'reaplicar-confirmar',
+            child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Sim, ${p.nome.toLowerCase()}')),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await contas.reaplicar(p.chave);
   }
 }

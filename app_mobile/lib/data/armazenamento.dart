@@ -16,8 +16,12 @@ class Armazenamento {
 
   Armazenamento(this.usuario);
 
-  static String _nome(String prefixo, String usuario) =>
-      '${prefixo}_${usuario.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_')}';
+  /// Nome da caixa: letras minúsculas e dígitos ficam; qualquer outro caractere
+  /// vira "_" + código, para dois usuários nunca caírem na mesma caixa.
+  static String _nome(String prefixo, String usuario) => '${prefixo}_${usuario.runes.map((c) {
+        final ch = String.fromCharCode(c);
+        return RegExp(r'^[a-z0-9]$').hasMatch(ch) ? ch : '_${c.toRadixString(16)}';
+      }).join()}';
 
   Future<void> abrir() async {
     if (_aberto) return;
@@ -29,9 +33,11 @@ class Armazenamento {
   bool get aberto => _aberto;
 
   // -------------------------------------------------------------- cache
+  /// Entradas ilegíveis são puladas (quem lê conta e avisa).
   Map<int, Map<String, dynamic>> lerContas() => {
         for (final k in _cache.keys)
-          int.parse('$k'): Map<String, dynamic>.from(_cache.get(k) as Map),
+          if (int.tryParse('$k') != null && _cache.get(k) is Map)
+            int.parse('$k'): Map<String, dynamic>.from(_cache.get(k) as Map),
       };
 
   Future<void> guardarConta(int id, Map<String, dynamic> dados) => _cache.put('$id', dados);
@@ -39,10 +45,19 @@ class Armazenamento {
   Future<void> removerConta(int id) => _cache.delete('$id');
 
   // --------------------------------------------------------------- fila
-  /// Pendências em ordem de criação.
+  /// Pendências em ordem de criação: pelo contador do app (`seq`), que não volta
+  /// se o relógio do aparelho for atrasado; a hora só desempata entradas antigas.
   List<Map<String, dynamic>> lerFila() {
-    final itens = [for (final k in _fila.keys) Map<String, dynamic>.from(_fila.get(k) as Map)];
-    itens.sort((a, b) => (a['criadoEm'] as String).compareTo(b['criadoEm'] as String));
+    final itens = [
+      for (final k in _fila.keys)
+        if (_fila.get(k) is Map) Map<String, dynamic>.from(_fila.get(k) as Map)
+    ];
+    int seq(Map m) => m['seq'] is int ? m['seq'] as int : 0;
+    String criado(Map m) => m['criadoEm'] is String ? m['criadoEm'] as String : '';
+    itens.sort((a, b) {
+      final s = seq(a).compareTo(seq(b));
+      return s != 0 ? s : criado(a).compareTo(criado(b));
+    });
     return itens;
   }
 

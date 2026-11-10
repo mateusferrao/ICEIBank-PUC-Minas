@@ -124,15 +124,20 @@ class _ContasPageState extends State<ContasPage> {
                 color: Colors.orange.shade50,
                 child: ListTile(
                   leading: Icon(contas.sincronizando ? Icons.sync : Icons.schedule),
-                  title: Text('${contas.pendencias.length} operação(ões) pendente(s)'
+                  title: Text('${plural(contas.pendencias.length, 'operação pendente', 'operações pendentes')}'
                       '${contas.sincronizando ? ' · sincronizando...' : ''}'),
                   subtitle: Text(contas.pendencias.any((p) => p.bloqueia)
                       ? 'Há operação em conflito ou com erro: abra a conta para decidir.'
-                      : 'Serão enviadas sozinhas quando a conexão voltar.'),
+                      : 'Serão enviadas sozinhas quando a conexão com a agência voltar.'),
                   trailing: Semantics(
                     identifier: 'sincronizar-agora',
                     child: IconButton(
-                        tooltip: 'Sincronizar agora', icon: const Icon(Icons.sync), onPressed: contas.sincronizar),
+                        tooltip: 'Sincronizar agora',
+                        icon: const Icon(Icons.sync),
+                        onPressed: () async {
+                          final msg = await contas.sincronizarAgora();
+                          if (mounted) setState(() => _resultado = Resultado(contas.pendencias.isEmpty, msg));
+                        }),
                   ),
                 ),
               ),
@@ -144,8 +149,20 @@ class _ContasPageState extends State<ContasPage> {
                 color: Colors.amber.shade100,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text('Lista parcial: agência(s) ${contas.agenciasForaDoAr.join(', ')} não responderam.'),
+                  child: Text('${contas.agenciasForaDoAr.length == 1 ? 'A agência' : 'As agências'} '
+                      '${contas.agenciasForaDoAr.join(', ')} não '
+                      '${contas.agenciasForaDoAr.length == 1 ? 'respondeu' : 'responderam'}: as contas de lá mostram o '
+                      'último dado guardado, e depósitos e saques nelas ficam pendentes.'),
                 ),
+              ),
+            ),
+          if (contas.entradasIlegiveis > 0)
+            Card(
+              color: Colors.amber.shade100,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text('${plural(contas.entradasIlegiveis, 'registro guardado', 'registros guardados')} neste '
+                    'aparelho não puderam ser lidos e foram deixados de lado.'),
               ),
             ),
           MensagemResultado(_resultado, identificador: 'contas-msg'),
@@ -164,16 +181,19 @@ class _ContasPageState extends State<ContasPage> {
                   leading: CircleAvatar(child: Text('${c.agencia}')),
                   title: Text('Conta ${c.id}'),
                   subtitle: Text('Agência ${c.agencia} · vetor ${c.vetorAtual}'
-                      '${contas.pendenciasDa(c.id).isEmpty ? '' : ' · ${contas.pendenciasDa(c.id).length} pendente(s)'}'
-                      '${contas.pendenciasDa(c.id).any((p) => p.bloqueia) ? ' · CONFLITO/ERRO' : ''}'),
+                      '${contas.pendenciasDa(c.id).isEmpty ? '' : ' · ${plural(contas.pendenciasDa(c.id).length, 'pendente', 'pendentes')}'}'
+                      '${contas.pendenciasDa(c.id).any((p) => p.bloqueia) ? ' · CONFLITO/ERRO: abra para decidir' : ''}'
+                      '${contas.contasInexistentes.contains(c.id) ? ' · não existe mais na agência' : ''}'),
+                  // O número grande é sempre o saldo confirmado pela agência (o
+                  // mesmo da tela da conta); o provisório vem embaixo, em laranja.
                   trailing: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(reais(contas.saldoProvisorio(c.id) ?? c.saldo),
-                          style: Theme.of(context).textTheme.titleMedium),
+                      Text(reais(c.saldo), style: Theme.of(context).textTheme.titleMedium),
                       if (contas.pendenciasDa(c.id).any((p) => p.ativa))
-                        const Text('provisório', style: TextStyle(fontSize: 12, color: Colors.deepOrange)),
+                        Text('provisório ${reais(contas.saldoProvisorio(c.id)!)}',
+                            style: const TextStyle(fontSize: 12, color: Colors.deepOrange)),
                     ],
                   ),
                   onTap: () => Navigator.of(context)

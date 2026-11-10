@@ -8,7 +8,8 @@ String reais(double v) => 'R\$ ${v.toStringAsFixed(2).replaceAll('.', ',')}';
 String hora(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
 
-/// Mensagem de resultado visível na tela (sucesso em verde, erro em vermelho).
+/// Mensagem de resultado visível na tela: sucesso em verde, erro em vermelho e
+/// "guardado como pendente" em laranja com relógio (o dinheiro ainda não entrou).
 class MensagemResultado extends StatelessWidget {
   final Resultado? resultado;
   final String identificador;
@@ -18,7 +19,11 @@ class MensagemResultado extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = resultado;
     if (r == null) return const SizedBox.shrink();
-    final cor = r.ok ? Colors.green.shade800 : Theme.of(context).colorScheme.error;
+    final cor = r.pendente
+        ? Colors.deepOrange.shade800
+        : r.ok
+            ? Colors.green.shade800
+            : Theme.of(context).colorScheme.error;
     return Semantics(
       identifier: identificador,
       liveRegion: true,
@@ -32,7 +37,7 @@ class MensagemResultado extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(children: [
-          Icon(r.ok ? Icons.check_circle : Icons.error, color: cor),
+          Icon(r.pendente ? Icons.schedule : (r.ok ? Icons.check_circle : Icons.error), color: cor),
           const SizedBox(width: 8),
           Expanded(child: Text(r.mensagem, style: TextStyle(color: cor))),
         ]),

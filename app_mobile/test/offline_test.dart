@@ -214,7 +214,16 @@ void main() {
     await c.sincronizar();
     expect(sessao.expirada, true);
     expect(c.pendencias.single.estado, EstadoPendencia.pendente);
-    expect(Armazenamento('ana$n').aberto, false); // (outro objeto; a caixa continua no disco)
+    expect(sessao.pendentesAoExpirar, 1); // a tela de login diz que ela continua guardada
+    expect(sessao.operacaoRecusadaAoExpirar, false);
+    // Novo login: a fila guardada sai sozinha, uma vez só.
+    ag.tokenValido = true;
+    sessao
+      ..token = 't'
+      ..expirada = false;
+    await c.sincronizar();
+    expect(c.pendencias, isEmpty);
+    expect(ag.contas[0]!['saldo'], 104);
   });
 
   test('timeout no envio online: a operação vai para a fila com a MESMA chave e não duplica', () async {
@@ -264,5 +273,149 @@ void main() {
     await bruno.iniciar();
     expect(bruno.pendencias, isEmpty);
     expect(bruno.contas, isEmpty);
+  });
+
+  // ------------------------------------------------ revisão técnica da Fase 4
+  /// Duas agências falsas (0 e 1), cada uma com uma conta, atrás do mesmo cliente.
+  Api apiCom(Map<int, AgenciaFalsa> ags, {Future<http.Response> Function(http.Request, AgenciaFalsa)? meio}) => Api(
+      Ambiente(host: 'h'),
+      timeout: const Duration(milliseconds: 300),
+      cliente: MockClient((r) {
+        final a = ags[r.url.port - 4000];
+        if (a == null) throw http.ClientException('x', r.url);
+        return meio != null ? meio(r, a) : a.responder(r);
+      }))
+    ..token = 't';
+
+  test('uma agência fora do ar não segura a sincronização das contas de outra agência', () async {
+    final ag1 = AgenciaFalsa()..criar(1, 50);
+    api = apiCom({0: ag, 1: ag1});
+    final c = await novo();
+    expect(c.contas.keys, containsAll([0, 1]));
+    await mudarRede(false);
+    await c.depositar(0, 5);
+    await c.depositar(1, 5);
+    ag.noAr = false; // a agência 0 caiu; a 1 está no ar
+    await mudarRede(true);
+    await c.sincronizar();
+    expect(ag1.contas[1]!['saldo'], 55);
+    expect(c.pendencias.single.conta, 0);
+    expect(c.agenciaSemResposta(0), true);
+    expect(c.agenciaSemResposta(1), false);
+  });
+
+  test('reconectar: uma listagem lenta (mais velha) não sobrescreve o saldo que a sincronização trouxe', () async {
+    var lenta = false;
+    api = apiCom({0: ag}, meio: (r, a) async {
+      final resp = await a.responder(r); // a cópia é tirada AGORA...
+      if (lenta && r.url.path == '/contas') await Future.delayed(const Duration(milliseconds: 150)); // ...e chega depois
+      return resp;
+    });
+    final c = await novo();
+    ag.noAr = false;
+    await c.depositar(0, 10); // agência fora: vai para a fila
+    ag.noAr = true;
+    lenta = true;
+    // A pessoa puxa para atualizar (listagem lenta) enquanto o retry periódico envia a fila.
+    final carga = c.carregar();
+    await c.sincronizar();
+    await carga;
+    expect(ag.contas[0]!['saldo'], 110);
+    expect(c.contas[0]!.saldo, 110);
+    expect(c.contas[0]!.vetorAtual, ag.contas[0]!['vetor']);
+  });
+
+  test('toque duplo em Reaplicar aplica uma vez e não deixa pendência duplicada guardada', () async {
+    final c = await novo();
+    await mudarRede(false);
+    await c.depositar(0, 10);
+    ag.depositarPorFora(0, 50);
+    await mudarRede(true);
+    await c.sincronizar();
+    final chave = c.pendencias.single.chave;
+    await Future.wait([c.reaplicar(chave), c.reaplicar(chave)]);
+    await c.sincronizar();
+    expect(c.pendencias, isEmpty);
+    expect(ag.contas[0]!['saldo'], 160); // 100 + 50 por fora + 10 uma vez
+    final disco = Armazenamento('ana$n');
+    await disco.abrir();
+    expect(disco.lerFila(), isEmpty);
+  });
+
+  test('envio sem resposta + agência que perdeu as chaves: o 409 avisa que a operação pode já ter entrado', () async {
+    var perder = true;
+    api = apiCom({0: ag}, meio: (r, a) async {
+      final resp = await a.responder(r);
+      if (perder && r.url.path.endsWith('/depositar')) {
+        perder = false;
+        throw http.ClientException('a resposta se perdeu', r.url); // aplicou
+      }
+      return resp;
+    });
+    final c = await novo();
+    expect((await c.depositar(0, 20)).pendente, true);
+    expect(c.pendencias.single.talvezAplicada, true);
+    ag.chaves.clear(); // a agência reiniciou: o registro de chaves era só em memória
+    await c.sincronizar();
+    final p = c.pendencias.single;
+    expect(p.estado, EstadoPendencia.conflito);
+    expect(p.mensagem, contains('pode já tê-la aplicado'));
+    expect(ag.contas[0]!['saldo'], 120); // aplicada uma vez, e a tela não diz "não foi aplicada"
+  });
+
+  test('entrada corrompida no armazenamento não derruba o modo offline', () async {
+    final disco = Armazenamento('ana$n');
+    await disco.abrir();
+    await disco.guardarPendencia({'chave': 'lixo', 'conta': 'não é número'});
+    final c = await novo();
+    expect(c.entradasIlegiveis, 1);
+    await mudarRede(false);
+    expect((await c.depositar(0, 1)).pendente, true);
+    await mudarRede(true); // a assinatura da rede subiu mesmo com a entrada ruim
+    await Future.delayed(const Duration(milliseconds: 100));
+    expect(ag.contas[0]!['saldo'], 101);
+  });
+
+  test('sair durante o início não deixa assinatura de rede nem timer vivos', () async {
+    final c = ContasNotifier(api, sessao,
+        armazenamento: Armazenamento('ana$n'), conectividade: rede, intervaloRetry: const Duration(milliseconds: 20));
+    final inicio = c.iniciar();
+    c.dispose();
+    await inicio;
+    expect(rede.controle.hasListener, false);
+  });
+
+  test('operação nova atrás de um conflito diz o motivo certo e parte do vetor real', () async {
+    final c = await novo();
+    await mudarRede(false);
+    await c.depositar(0, 10);
+    ag.depositarPorFora(0, 50);
+    await mudarRede(true);
+    await c.sincronizar();
+    final r = await c.depositar(0, 1);
+    expect(r.pendente, true);
+    expect(r.mensagem, contains('aguardando sua decisão'));
+    expect(r.mensagem, isNot(contains('sem conexão')));
+    final nova = c.pendencias.last;
+    expect(c.aguardaDecisao(nova), true);
+    expect(nova.vetorConhecido, ag.contas[0]!['vetor']);
+    await c.descartar(c.pendencias.first.chave); // descarta o conflito: a nova sai sem 409
+    expect(c.pendencias, isEmpty);
+    expect(ag.contas[0]!['saldo'], 151);
+  });
+
+  test('com a agência fora, o retry periódico não emenda rodadas: "Sincronizar agora" responde', () async {
+    api = apiCom({0: ag}, meio: (r, a) async {
+      if (!a.noAr) await Future.delayed(const Duration(milliseconds: 100)); // agência travada: demora e falha
+      return a.responder(r);
+    });
+    final c = ContasNotifier(api, sessao,
+        armazenamento: Armazenamento('ana$n'), conectividade: rede, intervaloRetry: const Duration(milliseconds: 30));
+    await c.iniciar();
+    ag.noAr = false;
+    await c.depositar(0, 1);
+    final msg = await c.sincronizarAgora().timeout(const Duration(seconds: 2));
+    expect(msg, contains('continua na fila'));
+    c.dispose();
   });
 }

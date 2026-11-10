@@ -34,14 +34,23 @@ class _HomePageState extends State<HomePage> {
   /// usuário (são enviadas no próximo login dele).
   Future<void> _sair(BuildContext context) async {
     final sessao = context.read<SessaoNotifier>();
-    final pendentes = context.read<ContasNotifier>().pendencias.length;
-    if (pendentes > 0) {
+    final contas = context.read<ContasNotifier>();
+    final pendentes = contas.pendentesAtivas;
+    final decisao = contas.pendencias.where((p) => p.bloqueia).length;
+    if (pendentes + decisao > 0) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Operações pendentes'),
-          content: Text('$pendentes operação(ões) ainda não foram sincronizadas. Elas ficam guardadas neste aparelho '
-              'e serão enviadas quando ${sessao.usuario} entrar de novo.'),
+          content: Text([
+            if (pendentes > 0)
+              '${plural(pendentes, 'operação ainda não foi sincronizada', 'operações ainda não foram sincronizadas')}. '
+                  '${pendentes == 1 ? 'Ela fica guardada' : 'Elas ficam guardadas'} neste aparelho e '
+                  '${pendentes == 1 ? 'será enviada' : 'serão enviadas'} quando ${sessao.usuario} entrar de novo.',
+            if (decisao > 0)
+              '${plural(decisao, 'operação está', 'operações estão')} em conflito ou com erro: não '
+                  '${decisao == 1 ? 'será enviada' : 'serão enviadas'} sem a decisão de ${sessao.usuario}.',
+          ].join('\n\n')),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
             Semantics(
