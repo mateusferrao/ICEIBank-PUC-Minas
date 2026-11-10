@@ -174,10 +174,16 @@ def test_rota_creditar_remoto_do_sprint_1_nao_existe_mais(cliente):
     assert r.status_code in (404, 405)
 
 
-def test_destino_local_inexistente_registra_estorno(cliente):
-    cliente.post("/contas", json={"id": 0, "saldoInicial": 100})
-    cliente.post("/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 30})
-    assert "TRANSFERENCIA_ESTORNADA" in [e["tipo"] for e in cliente.app.state.registro.ler_eventos()]
+def test_destino_local_inexistente_e_recusado_antes_do_debito(cliente):
+    """Sprint 3: o destino local é conferido antes de debitar. No Sprint 2 havia um
+    débito seguido de estorno; agora não há débito nenhum (e o vetor da conta não muda)."""
+    vetor = cliente.post("/contas", json={"id": 0, "saldoInicial": 100}).json()["vetorAtual"]
+    r = cliente.post("/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 30})
+    assert r.status_code == 404
+    tipos = [e["tipo"] for e in cliente.app.state.registro.ler_eventos()]
+    assert "TRANSFERENCIA_DEBITO" not in tipos and "TRANSFERENCIA_ESTORNADA" not in tipos
+    conta = cliente.get("/contas/0").json()
+    assert conta["saldo"] == 100 and conta["vetorAtual"] == vetor
 
 
 def test_agencia_reiniciada_nao_volta_atras_no_proprio_contador(rede):

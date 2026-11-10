@@ -15,6 +15,21 @@ Estados possíveis:
 """
 
 
+import re
+
+from fastapi import HTTPException
+
+_CHAVE_VALIDA = re.compile(r"[A-Za-z0-9_-]{1,100}")
+
+
+def validar_chave_cliente(chave: str | None) -> None:
+    """A Idempotency-Key vem do cliente (Sprint 3, revisão): só letras, números,
+    '-' e '_', até 100 caracteres (um UUID serve). Sem ':', o cliente não consegue
+    montar uma chave que imite as internas ("op:...", "tr:...", "credito:...")."""
+    if chave is not None and not _CHAVE_VALIDA.fullmatch(chave):
+        raise HTTPException(status_code=422, detail="Idempotency-Key inválida: use até 100 letras, números, '-' ou '_'.")
+
+
 class Idempotencia:
     EM_ANDAMENTO = "EM_ANDAMENTO"
     CONCLUIDA = "CONCLUIDA"
