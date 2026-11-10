@@ -198,7 +198,7 @@ async function abrirConta(page, n) { await tocar(page, `conta-${n}`); await exis
                   : 'O polling de 3 s pulou direto da líder 2 para a 1, sem pegar o instante de transição.');
     checar('painel mostra a agência 2 sem resposta', /sem resposta/.test(await texto(page, 'lider-visao-2')),
       await texto(page, 'lider-visao-2'));
-    checar('o painel mostra a troca "Agência 2 → Agência 1"', /Agência 2 → Agência 1/.test(await texto(page, 'lider-troca')),
+    checar('o painel mostra a troca "da Agência 2 para a Agência 1"', /da Agência 2 para a Agência 1/.test(await texto(page, 'lider-troca')),
       await texto(page, 'lider-troca'));
     await page.screenshot({ path: `${pastaPrints}/app-failover.png` });
     nota(`Failover visto pelo app: ${segundos}s entre derrubar a líder e o painel mostrar a Agência 1 (polling de 3 s).`);

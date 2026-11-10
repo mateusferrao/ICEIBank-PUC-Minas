@@ -200,16 +200,21 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
              f"mínimo {min(tempos):.2f}s, média {statistics.mean(tempos):.2f}s, máximo {max(tempos):.2f}s. "
              "Limite teórico: até 3 s esperando o próximo heartbeat, mais a eleição.")
 
-    # ------------- 6.4-3: líder viva mas sem responder por 3,5 s (> heartbeat + timeout)
+    # ------------- 6.4-3: líder viva mas sem responder por 6 s
+    # Uma pausa só elege outra agência se durar mais que: a espera pelo próximo
+    # heartbeat (0 a 3 s) + o timeout dele (1 s) + o timeout da ELEICAO enviada à
+    # própria líder pausada (1 s). Se ela volta antes disso, responde OK à ELEICAO e
+    # só se reanuncia (mesma época). Ou seja: de 2 s a 5 s, conforme a fase do
+    # heartbeat. Com 3,5 s ou 4,5 s o teste passava ou não por sorte; 6 s > 5 s.
     antes = contar("TORNOU_LIDER")
     c.suspender(2)
-    time.sleep(3.5)
+    time.sleep(6)
     c.retomar(2)
     esperar(lambda: estavel(range(3), 2), timeout=15, descricao="recupera depois da lentidão")
     houve = contar("TORNOU_LIDER") - antes
-    rel.checar("6.4-3: líder viva mas sem responder por 3,5 s gera eleição desnecessária (a 1 assume) e depois "
+    rel.checar("6.4-3: líder viva mas sem responder por 6 s gera eleição desnecessária (a 1 assume) e depois "
                "a 2 retoma", houve >= 2, f"{houve} TORNOU_LIDER (a 1 se elege, a 2 retoma)")
-    rel.nota(f"Líder viva mas parada 3,5 s (SIGSTOP/SIGCONT, simula resposta mais lenta que o timeout): {houve} "
+    rel.nota(f"Líder viva mas parada 6 s (SIGSTOP/SIGCONT, simula resposta mais lenta que o timeout): {houve} "
              "TORNOU_LIDER. As outras confundiram lenta com morta e a 1 se elegeu; quando a 2 voltou, ela retomou.")
 
     # ----------------------------- líder congelada por mais tempo (sem divisão)

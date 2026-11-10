@@ -115,7 +115,8 @@ A agência confunde "lenta" com "morta":
 O resultado é uma troca de líder desnecessária, e por um tempo podem existir duas
 "líderes". Duas reproduções:
 - **Teste unitário** `test_rede_lenta_acima_do_timeout_parece_queda`: atraso de 0,5 s com timeout de 0,2 s gera LIDER_NAO_RESPONDEU sem queda nenhuma.
-- **E2E**: a líder 2 ficou viva mas parada por 3,5 s (SIGSTOP e SIGCONT). As outras confundiram lenta com morta, a 1 se elegeu, e quando a 2 voltou ela retomou a liderança. Foram 2 TORNOU_LIDER sem nenhuma agência ter caído.
+- **E2E**: a líder 2 ficou viva mas parada por 6 s (SIGSTOP e SIGCONT). As outras confundiram lenta com morta, a 1 se elegeu, e quando a 2 voltou ela retomou a liderança. Foram 2 TORNOU_LIDER sem nenhuma agência ter caído.
+- **Quanto tempo de lentidão basta?** Medido nos logs: de 2 s a 5 s, conforme o momento. A pausa precisa durar mais que a espera pelo próximo heartbeat (0 a 3 s), mais o timeout dele (1 s), mais o timeout da ELEICAO que a 1 manda à própria 2 (1 s). Numa execução com pausa de 4,5 s, o heartbeat caiu no fim da janela: a 2 voltou a tempo de responder OK à ELEICAO e só se reanunciou, sem troca de líder. Com 3,5 s isso acontece com mais frequência ainda.
 
 O sistema se recupera porque, quando a lentidão passa:
 - o COORDENADOR de ID menor é recusado pela agência maior que está viva;
