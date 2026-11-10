@@ -100,7 +100,44 @@ class _ContasPageState extends State<ContasPage> {
                   label: const Text('Nova')),
             ),
           ]),
-          if (contas.agenciasForaDoAr.isNotEmpty)
+          if (contas.semConexao)
+            Semantics(
+              identifier: 'banner-offline',
+              liveRegion: true,
+              child: Card(
+                color: Colors.blueGrey.shade100,
+                child: ListTile(
+                  leading: const Icon(Icons.cloud_off),
+                  title: Text(contas.online ? 'Nenhuma agência respondeu' : 'Sem conexão'),
+                  subtitle: Text(contas.atualizadoEm == null
+                      ? 'Mostrando o último dado guardado neste aparelho.'
+                      : 'Mostrando o último dado conhecido (lido às ${hora(contas.atualizadoEm!)}). '
+                          'Depósitos e saques ficam pendentes e são enviados sozinhos.'),
+                ),
+              ),
+            ),
+          if (contas.pendencias.isNotEmpty)
+            Semantics(
+              identifier: 'banner-pendentes',
+              liveRegion: true,
+              child: Card(
+                color: Colors.orange.shade50,
+                child: ListTile(
+                  leading: Icon(contas.sincronizando ? Icons.sync : Icons.schedule),
+                  title: Text('${contas.pendencias.length} operação(ões) pendente(s)'
+                      '${contas.sincronizando ? ' · sincronizando...' : ''}'),
+                  subtitle: Text(contas.pendencias.any((p) => p.bloqueia)
+                      ? 'Há operação em conflito ou com erro: abra a conta para decidir.'
+                      : 'Serão enviadas sozinhas quando a conexão voltar.'),
+                  trailing: Semantics(
+                    identifier: 'sincronizar-agora',
+                    child: IconButton(
+                        tooltip: 'Sincronizar agora', icon: const Icon(Icons.sync), onPressed: contas.sincronizar),
+                  ),
+                ),
+              ),
+            ),
+          if (contas.agenciasForaDoAr.isNotEmpty && !contas.semConexao)
             Semantics(
               identifier: 'aviso-parcial',
               child: Card(
@@ -126,8 +163,19 @@ class _ContasPageState extends State<ContasPage> {
                 child: ListTile(
                   leading: CircleAvatar(child: Text('${c.agencia}')),
                   title: Text('Conta ${c.id}'),
-                  subtitle: Text('Agência ${c.agencia} · vetor ${c.vetorAtual}'),
-                  trailing: Text(reais(c.saldo), style: Theme.of(context).textTheme.titleMedium),
+                  subtitle: Text('Agência ${c.agencia} · vetor ${c.vetorAtual}'
+                      '${contas.pendenciasDa(c.id).isEmpty ? '' : ' · ${contas.pendenciasDa(c.id).length} pendente(s)'}'
+                      '${contas.pendenciasDa(c.id).any((p) => p.bloqueia) ? ' · CONFLITO/ERRO' : ''}'),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(reais(contas.saldoProvisorio(c.id) ?? c.saldo),
+                          style: Theme.of(context).textTheme.titleMedium),
+                      if (contas.pendenciasDa(c.id).any((p) => p.ativa))
+                        const Text('provisório', style: TextStyle(fontSize: 12, color: Colors.deepOrange)),
+                    ],
+                  ),
                   onTap: () => Navigator.of(context)
                       .push(MaterialPageRoute(builder: (_) => ContaPage(idConta: c.id))),
                 ),

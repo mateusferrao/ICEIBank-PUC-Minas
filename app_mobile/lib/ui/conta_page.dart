@@ -93,6 +93,7 @@ class _ContaPageState extends State<ContaPage> {
   Widget build(BuildContext context) {
     final contas = context.watch<ContasNotifier>();
     final conta = contas.contas[widget.idConta];
+    final pendentes = contas.pendenciasDa(widget.idConta);
     return Scaffold(
       appBar: AppBar(title: Text('Conta ${widget.idConta}')),
       body: ListView(
@@ -108,6 +109,16 @@ class _ContaPageState extends State<ContaPage> {
                   child: Text(conta == null ? '—' : reais(conta.saldo),
                       style: Theme.of(context).textTheme.headlineMedium),
                 ),
+                if (pendentes.any((p) => p.ativa))
+                  Semantics(
+                    identifier: 'conta-provisorio',
+                    liveRegion: true,
+                    child: Text('Saldo provisório: ${reais(contas.saldoProvisorio(widget.idConta)!)} '
+                        '(com ${pendentes.where((p) => p.ativa).length} operação(ões) pendente(s) de sincronização)',
+                        style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.w500)),
+                  ),
+                if (contas.semConexao)
+                  const Text('Sem conexão: último saldo conhecido.', style: TextStyle(color: Colors.blueGrey)),
                 const SizedBox(height: 4),
                 Semantics(
                   identifier: 'conta-vetor',
@@ -160,6 +171,12 @@ class _ContaPageState extends State<ContaPage> {
             ),
           ]),
           MensagemResultado(_resultadoOperacao, identificador: 'conta-msg'),
+          if (pendentes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Operações pendentes', style: Theme.of(context).textTheme.titleMedium),
+            for (var i = 0; i < pendentes.length; i++)
+              _CartaoPendencia(key: ValueKey(pendentes[i].chave), pendencia: pendentes[i], indice: i),
+          ],
           const SizedBox(height: 16),
           Text('Transferência', style: Theme.of(context).textTheme.titleMedium),
           const Text('Para qualquer conta, de qualquer agência. Entre agências, o crédito chega pelo RabbitMQ.'),
@@ -191,6 +208,76 @@ class _ContaPageState extends State<ContaPage> {
           ),
           MensagemResultado(_resultadoTransf, identificador: 'transf-msg'),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Uma operação feita sem conexão: estado e ações. No conflito (409), mostra o
+/// estado real da conta e deixa a pessoa decidir (decisão D12).
+class _CartaoPendencia extends StatelessWidget {
+  final Pendencia pendencia;
+  final int indice;
+  const _CartaoPendencia({super.key, required this.pendencia, required this.indice});
+
+  @override
+  Widget build(BuildContext context) {
+    final contas = context.read<ContasNotifier>();
+    final p = pendencia;
+    final (rotulo, cor, icone) = switch (p.estado) {
+      EstadoPendencia.pendente => ('pendente de sincronização', Colors.deepOrange, Icons.schedule),
+      EstadoPendencia.sincronizando => ('sincronizando...', Colors.blue, Icons.sync),
+      EstadoPendencia.conflito => ('em conflito: não aplicada', Colors.red, Icons.warning_amber),
+      EstadoPendencia.erro => ('recusada pela agência', Colors.red, Icons.error),
+    };
+    final real = p.contaReal;
+    return Semantics(
+      identifier: 'pendencia-$indice',
+      liveRegion: true,
+      child: Card(
+        shape: RoundedRectangleBorder(side: BorderSide(color: cor), borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icone, color: cor),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${p.nome} de ${reais(p.valor)} · $rotulo', style: TextStyle(color: cor))),
+            ]),
+            if (p.mensagem != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(p.mensagem!)),
+            if (p.estado == EstadoPendencia.conflito && real != null)
+              Semantics(
+                identifier: 'conflito-$indice',
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                      'Saldo real agora: ${reais((real['saldo'] as num).toDouble())} · sua operação: '
+                      '${p.nome.toLowerCase()} de ${reais(p.valor)}. Reaplicar aplica sobre o saldo real.',
+                      style: const TextStyle(fontWeight: FontWeight.w500)),
+                ),
+              ),
+            Wrap(spacing: 8, children: [
+              if (p.estado == EstadoPendencia.conflito)
+                Semantics(
+                  identifier: 'reaplicar-$indice',
+                  child: FilledButton(onPressed: () => contas.reaplicar(p.chave), child: const Text('Reaplicar')),
+                ),
+              if (p.estado != EstadoPendencia.sincronizando)
+                Semantics(
+                  identifier: 'descartar-$indice',
+                  child: TextButton(
+                    onPressed: () => contas.descartar(p.chave),
+                    child: Text(switch (p.estado) {
+                      EstadoPendencia.pendente => 'Cancelar',
+                      EstadoPendencia.erro => 'Remover',
+                      _ => 'Descartar',
+                    }),
+                  ),
+                ),
+            ]),
+          ]),
+        ),
       ),
     );
   }

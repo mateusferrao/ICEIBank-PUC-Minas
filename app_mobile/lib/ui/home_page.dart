@@ -26,8 +26,34 @@ class _HomePageState extends State<HomePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<LiderancaNotifier>().iniciar();
-      context.read<ContasNotifier>().carregar();
+      context.read<ContasNotifier>().iniciar();
     });
+  }
+
+  /// Sair com operações pendentes: avisa que elas ficam guardadas para este
+  /// usuário (são enviadas no próximo login dele).
+  Future<void> _sair(BuildContext context) async {
+    final sessao = context.read<SessaoNotifier>();
+    final pendentes = context.read<ContasNotifier>().pendencias.length;
+    if (pendentes > 0) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Operações pendentes'),
+          content: Text('$pendentes operação(ões) ainda não foram sincronizadas. Elas ficam guardadas neste aparelho '
+              'e serão enviadas quando ${sessao.usuario} entrar de novo.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            Semantics(
+              identifier: 'sair-confirmar',
+              child: FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sair mesmo assim')),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await sessao.sair();
   }
 
   @override
@@ -57,7 +83,7 @@ class _HomePageState extends State<HomePage> {
           ),
           Semantics(
             identifier: 'sair',
-            child: IconButton(tooltip: 'Sair', icon: const Icon(Icons.logout), onPressed: sessao.sair),
+            child: IconButton(tooltip: 'Sair', icon: const Icon(Icons.logout), onPressed: () => _sair(context)),
           ),
         ],
       ),

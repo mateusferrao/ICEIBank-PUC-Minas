@@ -11,6 +11,8 @@ import 'package:provider/provider.dart';
 
 import 'config/ambiente.dart';
 import 'data/api.dart';
+import 'data/armazenamento.dart';
+import 'state/conectividade.dart';
 import 'state/contas.dart';
 import 'state/lideranca.dart';
 import 'state/sessao.dart';
@@ -50,7 +52,10 @@ class IceibankApp extends StatelessWidget {
       // (o login não fica escondido embaixo da tela de uma conta).
       app = MultiProvider(
         providers: [
-          ChangeNotifierProvider(create: (_) => ContasNotifier(sessao.api, sessao)),
+          ChangeNotifierProvider(
+            create: (_) => ContasNotifier(sessao.api, sessao,
+                armazenamento: Armazenamento(sessao.usuario!), conectividade: Conectividade()),
+          ),
           ChangeNotifierProvider(create: (_) => LiderancaNotifier(sessao.api)),
         ],
         child: app,
