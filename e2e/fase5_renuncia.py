@@ -71,7 +71,7 @@ def main(caminho: str | None) -> int:
                 "$t = (Invoke-RestMethod -Method Post -Uri http://localhost:4000/auth/login -ContentType 'application/json' "
                 "-Body '{\"usuario\":\"operador\",\"senha\":\"senha-operador\"}').token; "
                 "Invoke-RestMethod -Method Post -Uri http://localhost:4002/bully/renunciar "
-                "-Headers @{Authorization = \"Bearer $t\"} | Format-List")
+                "-Headers @{Authorization = \"Bearer $t\"} | Format-List | Out-String -Width 220")
             t0 = time.monotonic()
             rel.anexar("PowerShell: o operador pede a renúncia da Agência 2", tela)
             rel.checar("POST /bully/renunciar (operador) na líder 2 → 200 e a 2 passa a recusar a liderança",
@@ -147,6 +147,28 @@ def main(caminho: str | None) -> int:
                        todas_com(2) and estado(2)["epoca"] == e0 + 4, json.dumps([estado(i) for i in range(3)]))
 
             # ---------------------------------------------- 5. ninguém pode assumir
+            # ---------------------------------------------- 5a. reinício no meio
+            r = httpx.post(f"{url(2)}/bully/renunciar", headers={"Authorization": f"Bearer {to}"})
+            if r.status_code == 429:
+                time.sleep(int(r.headers.get("Retry-After", "30")) + 1)
+                r = httpx.post(f"{url(2)}/bully/renunciar", headers={"Authorization": f"Bearer {to}"})
+            rel.checar("nova renúncia da 2 (depois do cooldown) → 200", r.status_code == 200, r.text[:200])
+            t_ren = time.monotonic()
+            esperar(lambda: todas_com(1), timeout=10, descricao="1 assume")
+            c.derrubar(2)
+            c.subir(2)
+            time.sleep(2)
+            e2 = estado(2)
+            rel.checar("a 2 reinicia no meio da renúncia e continua recusando (lido do log): a 1 segue líder",
+                       e2 and e2["recusandoLideranca"] and estado(0)["liderAtual"] == 1 and estado(1)["liderAtual"] == 1,
+                       json.dumps(e2))
+            esperar(lambda: todas_com(2), timeout=25, descricao="2 retoma no fim do prazo")
+            dt = time.monotonic() - t_ren
+            rel.checar(f"e retoma só no fim do prazo original de 15 s ({dt:.1f} s depois do pedido, com o reinício no meio)",
+                       14 <= dt <= 20, f"{dt:.1f} s")
+            r = httpx.post(f"{url(2)}/bully/renunciar", headers={"Authorization": f"Bearer {to}"})
+            rel.checar("o cooldown também sobreviveu ao reinício → 429", r.status_code == 429, r.text[:200])
+
             # O cooldown (429) é conferido antes do "ninguém pode assumir" (409).
             c.derrubar(0)
             c.derrubar(1)
@@ -165,8 +187,8 @@ def main(caminho: str | None) -> int:
                                   env={**os.environ, "TZ": "America/Sao_Paulo"}).stdout
             linha = "\n".join(l for l in hist.splitlines() if "renúncia" in l or "é a líder" in l or "Total" in l)
             rel.anexar("historico_lideranca.py (linha do tempo e resumo)", linha)
-            rel.checar("historico_lideranca.py mostra as duas renúncias da Agência 2 na linha do tempo",
-                       hist.count("renúncia: Agência 2 deixou a liderança") == 2 and "2 renúncia(s)" in hist, linha[-400:])
+            rel.checar("historico_lideranca.py mostra as três renúncias da Agência 2 (pwsh, app e a do reinício) na linha do tempo",
+                       hist.count("renúncia: Agência 2 deixou a liderança") == 3 and "3 renúncia(s)" in hist, linha[-400:])
     except Exception:
         rel.checar("roteiro executou até o fim", False, traceback.format_exc())
     finally:

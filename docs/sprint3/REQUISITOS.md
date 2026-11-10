@@ -132,11 +132,11 @@ emulador.
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| X1 | Comportamento **novo e observável** (refatoração, testes, ajustes cosméticos, autenticação ou frontend **não contam**) | 5 | [ ] |
-| X2 | Escolha (D23): **renúncia da líder** com época de liderança, via `POST /bully/renunciar`, permitido só ao usuário com papel **operador** (D26) | 5 | [ ] |
+| X1 | Comportamento **novo e observável** (refatoração, testes, ajustes cosméticos, autenticação ou frontend **não contam**) | 5 | [x] endpoint novo + regra nova (a líder recusa a liderança, 409/429) + 5 eventos novos no log; E2E [`e2e/fase5-renuncia.md`](e2e/fase5-renuncia.md) 33/33 |
+| X2 | Escolha (D23): **renúncia da líder** com época de liderança, via `POST /bully/renunciar`, permitido só ao usuário com papel **operador** (D26) | 5 | [x] `src/services/bully.py` (`renunciar`), `bully_controller.renunciar`, `security.get_operador`; testes `tests/test_renuncia.py` (12) |
 | X3 | Documentada em RESPOSTAS.md: o que faz e por que foi escolhida | 6 | [ ] |
-| X4 | Print em `evidencias/sprint3/` (o nome `funcionalidade-adicional.png` segue a convenção do Sprint 1; o roteiro do Sprint 3 não fixa o nome) | 5 | [ ] |
-| X5 | **Commit próprio**, separado das partes obrigatórias | 5 | [ ] |
+| X4 | Print em `evidencias/sprint3/` (o nome `funcionalidade-adicional.png` segue a convenção do Sprint 1; o roteiro do Sprint 3 não fixa o nome) | 5 | [~] versão web real em `docs/sprint3/e2e/prints/funcionalidade-adicional.png` (antes/durante/depois); a cópia em `evidencias/sprint3/` com terminal e `Get-Date` entra na Fase 6; Android = PENDENTE-ANDROID |
+| X5 | **Commit próprio**, separado das partes obrigatórias | 5 | [x] `fb757a9` (backend) e `3bd7d3d` (app), os dois `feat(extra): ...`; a correção das revisões vai em commit `fix(extra)` próprio |
 
 ## EV — Evidências (seção 4.2): prints reais com `Get-Date` visível
 
@@ -162,7 +162,7 @@ aluno refazer tudo no Windows e no emulador.
 | EV6 | `conflito-sincronizacao.png` | 9.5 | 2 | sync com vetor antigo → 409 | Linux / pwsh | [ ] |
 | EV7 | `app-offline.png` | 10.2 | 4 | "modo avião" + depósito pendente | Flutter web offline (Chromium) | [~] versão web real em `docs/sprint3/e2e/prints/app-offline.png`; modo avião real = PENDENTE-ANDROID |
 | EV8 | `app-sincronizacao.png` | 10.2 | 4 | reconectar → sincroniza sozinho | Flutter web + terminal | [~] versão web real (antes/depois lado a lado) em `docs/sprint3/e2e/prints/app-sincronizacao.png`; versão Android = PENDENTE-ANDROID |
-| EV9 | `funcionalidade-adicional.png` | 2.1 | 5 | renúncia da líder | Flutter web + pwsh | [ ] |
+| EV9 | `funcionalidade-adicional.png` | 2.1 | 5 | renúncia da líder | Flutter web + pwsh | [~] web real em `docs/sprint3/e2e/prints/funcionalidade-adicional.png`; com terminal/`Get-Date` na Fase 6; Android = PENDENTE-ANDROID |
 
 ## Q — Perguntas para o RESPOSTAS.md (com base no comportamento observado)
 

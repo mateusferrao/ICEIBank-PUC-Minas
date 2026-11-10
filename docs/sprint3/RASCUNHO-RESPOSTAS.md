@@ -63,6 +63,17 @@ Por isso, `/bully/eleicao` e `/bully/coordenador` exigem um **token de serviço*
 
 Um COORDENADOR forjado de ID menor (mesmo com token válido) também é recusado: a agência de ID maior que está viva se reelege.
 
+A funcionalidade adicional (renúncia da líder) é o único jeito de uma **pessoa** mexer
+na liderança, e por isso ela tem a mesma preocupação:
+- só o usuário com papel `operador` pode pedir (`POST /bully/renunciar`); um cliente
+  recebe 403 e sem token é 401 (E2E da Fase 5);
+- o abuso que esta resposta cita, "disparar eleições sem parar", é barrado pelo
+  cooldown (429 com `Retry-After`: a mesma agência só renuncia de novo 30 s depois
+  do fim da anterior) e pelo 409 quando ninguém mais pode assumir;
+- a senha do operador (`senha-operador`) está fixa no código, como as dos clientes:
+  serve para a demonstração, não para produção;
+- no Sprint 4, a renúncia teria de esperar (ou recusar) enquanto houver um 2PC aberto.
+
 Limitações que continuam valendo:
 - o segredo é compartilhado e a comunicação é HTTP sem TLS;
 - quem tem o segredo pode tudo.
@@ -411,3 +422,48 @@ Medição: entre a rede voltar e a pendência sumir, **0,2 s** no E2E (Flutter w
 no Chromium). O retry periódico (a cada 5 s) cobriu o caso "rede ligada, agência
 fora do ar". As revisões da fase acharam e o E2E confirmou um bug real nesse retry:
 com a agência fora, ele emendava rodadas sem fim. Foi corrigido (D32).
+
+## Funcionalidade adicional - renúncia da líder (seção 2.1)
+
+Números de `docs/sprint3/e2e/fase5-renuncia.md` (agências reais, PowerShell e app no
+Flutter web).
+
+**O que faz.** Um operador pede à líder que deixe a liderança (`POST /bully/renunciar`).
+Ela passa 15 s recusando ser eleita, sem derrubar o processo. As outras percebem pelo
+heartbeat e elegem a maior entre elas. No fim do prazo, ela volta a ser candidata e,
+como tem o maior ID, retoma. Cada liderança nova recebe uma época nova, igual nas 3
+agências. Em 4 execuções do E2E, a 1 assumiu de **0,8 s a 1,9 s** depois do pedido pelo
+PowerShell (o tempo até o próximo heartbeat dela) e a 2 retomou em **15,1 s** (o prazo +
+a eleição). Pelo app, o painel mostrou a Agência 1 de **3,1 s a 3,3 s** depois do toque
+(heartbeat + o polling de 3 s do app). Depósitos e saques funcionaram durante a renúncia, porque neste sprint a líder
+não coordena operações do banco.
+
+**Por que esta.** A ideia do roteiro "eleição sob demanda" foi a primeira escolha, mas
+com as 3 agências no ar o Bully reelege sempre a mesma (a maior). A demonstração não
+mostraria nada. A renúncia muda a líder sem derrubar ninguém. Ela também serve a uma
+necessidade real (tirar a líder antes de uma manutenção), parecida com a "transferência
+de liderança" do Raft.
+
+**Como se relaciona com o Bully.** É uma extensão deliberada, com duas exceções que só
+valem durante o prazo:
+1. a agência que renunciou responde ELEICAO com `ok=false` ("estou viva, mas não sou
+   candidata"); quem perguntou trata isso como "nenhuma maior respondeu" e assume;
+2. ela aceita o COORDENADOR de uma agência de ID menor, desde que venha de uma época
+   mais nova.
+
+Fora do prazo, vale a regra do roteiro: vence a maior ID ativa.
+
+**Casos de borda tratados (com teste):**
+- a nova líder cai durante o prazo: a 0 assume;
+- a agência que renunciou reinicia no meio: continua recusando pelo tempo que falta
+  (lido do log), e o cooldown também; no E2E ela retomou 15,2 s depois do pedido, com o
+  reinício no meio;
+- o anúncio de quem assumiu se perde: ela pergunta às outras e adota a líder; nenhuma
+  época se repete;
+- todas as outras caem: ela encerra a renúncia antes e volta a liderar;
+- pedir na agência que não é a líder: 409; logo depois de outra renúncia: 429;
+  ninguém pode assumir: 409; cliente: 403; sem token: 401.
+
+**Limitações.** O prazo é fixo. Cada renúncia custa duas trocas de líder, o custo de
+eleição que a 6.4-2 discute. A senha do operador é fixa no código.
+

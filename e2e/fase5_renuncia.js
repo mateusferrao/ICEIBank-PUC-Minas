@@ -16,7 +16,7 @@ const nota = (t) => { resultados.push({ descricao: t, nota: true, ok: true }); c
   const [saida, pastaPrints, epocaInicial] = process.argv.slice(2);
   const e0 = Number(epocaInicial);
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const ctx = await browser.newContext({ viewport: { width: 412, height: 880 }, timezoneId: 'America/Sao_Paulo' });
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 1000 }, timezoneId: 'America/Sao_Paulo' });
   const page = await ctx.newPage();
   const erros = [];
   page.on('pageerror', (e) => erros.push(e.message));
@@ -36,8 +36,16 @@ const nota = (t) => { resultados.push({ descricao: t, nota: true, ok: true }); c
     checar('operador: o painel mostra a Agência 2 e o botão "Pedir renúncia da Agência 2"',
       (await esperarTexto(page, 'lider-atual', /Agência 2/, 15000)) && (await esperarTexto(page, 'lider-renunciar', /Agência 2/)),
       await texto(page, 'lider-renunciar'));
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: `${pastaPrints}/funcionalidade-adicional-1-antes.png` });
+    const horaAntes = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
     await tocar(page, 'lider-renunciar');
     await existe(page, 'renunciar-confirmar');
+    checar('o diálogo diz o prazo real da renúncia (15 s) e que o banco não para',
+      /recusa ser eleita por 15 s[\s\S]*não param/.test(await page.evaluate(() => {
+        const t = []; document.querySelectorAll('flt-semantics').forEach((e) => t.push(e.getAttribute('aria-label') || '', e.textContent || ''));
+        return t.join(' ');
+      })));
     const t0 = Date.now();
     await tocar(page, 'renunciar-confirmar');
     checar('a agência 2 aceita: mensagem de renúncia na tela', await esperarTexto(page, 'lider-renuncia-msg', /renunciou à liderança/, 10000),
@@ -50,10 +58,11 @@ const nota = (t) => { resultados.push({ descricao: t, nota: true, ok: true }); c
     checar('a visão da Agência 2 diz que ela renunciou e por quanto tempo recusa',
       await esperarTexto(page, 'lider-visao-2', /renunciou: recusa a liderança por mais \d+ s/), await texto(page, 'lider-visao-2'));
     checar('o status explica: a Agência 2 renunciou e volta a ser candidata',
-      await esperarTexto(page, 'lider-status', /Agência 2 renunciou e volta a ser candidata em \d+ s/), await texto(page, 'lider-status'));
+      await esperarTexto(page, 'lider-status', /Agência 2 em renúncia por mais \d+ s/), await texto(page, 'lider-status'));
     checar('a troca aparece: "da Agência 2 para a Agência 1"', await esperarTexto(page, 'lider-troca', /da Agência 2 para a Agência 1/), await texto(page, 'lider-troca'));
     await page.mouse.move(5, 5);
-    await page.screenshot({ path: `${pastaPrints}/funcionalidade-adicional.png` });
+    await page.screenshot({ path: `${pastaPrints}/funcionalidade-adicional-2-durante.png` });
+    const horaDurante = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
     // ---- fim do prazo: a 2 retoma sozinha
     const retomou = await esperarTexto(page, 'lider-atual', /Agência 2/, 30000);
@@ -65,7 +74,25 @@ const nota = (t) => { resultados.push({ descricao: t, nota: true, ok: true }); c
       && (await esperarTexto(page, 'lider-visao-1', new RegExp(`a 2 \\(época ${e0 + 2}\\)`)))
       && (await esperarTexto(page, 'lider-visao-2', new RegExp(`a 2 \\(época ${e0 + 2}\\)`))),
       `${await texto(page, 'lider-visao-0')} | ${await texto(page, 'lider-visao-1')} | ${await texto(page, 'lider-visao-2')}`);
-    nota(`App: a Agência 1 apareceu ${tAssumiu} s depois de confirmar a renúncia; a 2 voltou ${tRetomou} s depois.`);
+    checar('o aviso de sucesso sai da tela quando a Agência 2 retoma (não fica dizendo "em 15 s")',
+      (await page.locator(sel('lider-renuncia-msg')).count()) === 0);
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: `${pastaPrints}/funcionalidade-adicional-3-depois.png` });
+    const horaDepois = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    // Os 3 prints reais lado a lado, com legenda (sem mexer no conteúdo deles).
+    const b64 = (f) => fs.readFileSync(`${pastaPrints}/${f}`).toString('base64');
+    const m = await ctx.newPage();
+    await m.setViewportSize({ width: 1290, height: 1060 });
+    const fig = (f, t) => `<figure style="margin:0"><figcaption style="padding:6px 0">${t}</figcaption>`
+      + `<img style="width:412px" src="data:image/png;base64,${b64(f)}"></figure>`;
+    await m.setContent(`<body style="margin:0;font:13px sans-serif;background:#eee;display:flex;gap:12px;padding:12px">${
+      fig('funcionalidade-adicional-1-antes.png', `<b>Antes</b> (${horaAntes}): Agência 2 líder, operador logado`)}${
+      fig('funcionalidade-adicional-2-durante.png', `<b>Durante</b> (${horaDurante}): a 2 renunciou, a 1 assumiu em ${tAssumiu} s`)}${
+      fig('funcionalidade-adicional-3-depois.png', `<b>Depois</b> (${horaDepois}): fim do prazo, a 2 retomou (${tRetomou} s)`)}</body>`);
+    await m.screenshot({ path: `${pastaPrints}/funcionalidade-adicional.png`, fullPage: true });
+    await m.close();
+    nota(`App: a Agência 1 apareceu ${tAssumiu} s depois de confirmar a renúncia; a 2 voltou ${tRetomou} s depois. `
+      + 'funcionalidade-adicional.png junta os 3 prints reais (-1-antes, -2-durante, -3-depois).');
 
     // ---- pedir de novo logo em seguida: cooldown (429)
     await tocar(page, 'lider-renunciar');

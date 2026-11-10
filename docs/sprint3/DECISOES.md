@@ -35,6 +35,15 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
   - Uma conta que sumiu da agência, mas tem pendências, continua na lista (marcada) até a pessoa remover as pendências.
   - Fila e cache são por usuário, não por endereço: trocar o host na configuração (ex.: `10.0.2.2` → IP do PC) continua enviando a mesma fila, porque é o mesmo conjunto de agências.
 
+- **D33 — Detalhes da renúncia que vieram das revisões da Fase 5.**
+  - **Anúncio perdido.** Se o COORDENADOR de quem assumiu não chega à agência que renunciou, o heartbeat dela pergunta às outras (`GET /bully/lider`) e adota a líder de época mais nova que elas conhecem (evento `LIDER_ADOTADO`). No fim do prazo, ela pergunta a época atual antes de se candidatar. Sem isso, ela ficava sem líder o prazo todo e depois repetia uma época já usada (reproduzido pela revisão).
+  - **Reinício no meio.** A renúncia e o cooldown são lidos do último `LIDER_RENUNCIOU` do log ao subir (evento `RENUNCIA_RESTAURADA`), como a época. Reiniciar a agência não cancela a "janela de manutenção" nem burla o cooldown.
+  - **Ninguém mais no ar.** Se todas as outras caem durante o prazo, a agência que renunciou encerra a renúncia antes e volta a liderar: recusar só deixaria o sistema sem líder. No pedido, se ninguém mais pode assumir, a resposta é 409.
+  - **Ordem das recusas:** não é a líder → 409; cooldown → 429 com `Retry-After`; ninguém pode assumir → 409.
+  - **Operador** não cria contas (403). Ele só existe para a renúncia.
+  - `GET /bully/lider` ganhou `recusandoLideranca`, `recusaRestanteSegundos` e `prazoRenunciaSegundos`. O app usa o último para o diálogo dizer o prazo real.
+  - **Limitações aceitas:** o prazo é fixo (não dá para encerrar antes pelo operador); cada renúncia custa duas trocas de líder, o mesmo custo de eleição que a resposta 6.4-2 discute; no Sprint 4, com 2PC, a renúncia teria de esperar (ou recusar) enquanto houver uma transação aberta.
+
 ## Backend
 
 - **D5 — Autenticação do `/sincronizar`.** JWT mais posse, como todas as rotas de conta desde o Sprint 1. O exemplo do roteiro não tem autenticação, mas segui-lo deixaria qualquer pessoa depositar ou sacar em qualquer conta.
@@ -140,10 +149,10 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
 ## Funcionalidade adicional e entrega
 
 - **D23 — Funcionalidade adicional: renúncia da líder.** Substitui a "eleição sob demanda", que foi descartada porque com tudo no ar reelegia sempre a mesma líder.
-  - `POST /bully/renunciar` (JWT de usuário) faz a líder recusar a liderança por N segundos. A agência 1 assume de forma visível, e a 2 retoma quando o prazo acaba.
+  - `POST /bully/renunciar` (JWT de usuário com papel operador, D26) faz a líder recusar a liderança por `BULLY_RENUNCIA_S` segundos (15 no padrão). A agência 1 assume de forma visível, e a 2 retoma quando o prazo acaba.
   - É uma **extensão deliberada** do Bully, com duas exceções escritas e testadas:
-    - durante o prazo, a agência que renunciou **não responde** a ELEICAO e não se candidata;
-    - quem renunciou aceita um COORDENADOR de ID menor, desde que a época seja maior.
+    - durante o prazo, a agência que renunciou responde a ELEICAO com `ok=false` ("viva, mas não candidata"): quem perguntou trata isso como "ninguém maior respondeu" e assume. Ela também não faz a própria eleição;
+    - quem renunciou aceita um COORDENADOR de ID menor, desde que a época seja maior que a da última líder que ela conheceu.
 
     Fora da renúncia, vale a regra do roteiro: vence a maior ID ativa.
   - Inclui:
