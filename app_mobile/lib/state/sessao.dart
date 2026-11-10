@@ -19,11 +19,14 @@ class SessaoNotifier extends ChangeNotifier {
 
   String? usuario;
   String? token;
+  /// "cliente" ou "operador" (D26). Só o operador vê o botão de renúncia da líder.
+  String papel = 'cliente';
   bool expirada = false;
 
   SessaoNotifier(this.api, this._box) {
     usuario = _box.get('usuario') as String?;
     token = _box.get('token') as String?;
+    papel = (_box.get('papel') as String?) ?? 'cliente';
     api.token = token;
     final host = _box.get('host') as String?;
     if (host != null && host.isNotEmpty) api.ambiente.host = host;
@@ -32,13 +35,16 @@ class SessaoNotifier extends ChangeNotifier {
 
   bool get logado => token != null && !expirada;
 
+  bool get operador => papel == 'operador';
+
   Future<void> entrar(String usuarioDigitado, String senha) async {
     final r = await api.login(usuarioDigitado.trim(), senha);
     token = r['token'] as String;
     usuario = r['usuario'] as String;
+    papel = r['papel'] is String ? r['papel'] as String : 'cliente';
     expirada = false;
     api.token = token;
-    await _box.putAll({'token': token, 'usuario': usuario});
+    await _box.putAll({'token': token, 'usuario': usuario, 'papel': papel});
     notifyListeners();
   }
 

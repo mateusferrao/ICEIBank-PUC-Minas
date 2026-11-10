@@ -282,5 +282,61 @@ void main() {
       expect(n.lider, 2);
       n.dispose();
     });
+  
+    // ------------------------- funcionalidade adicional: renúncia (D23/D26)
+    test('renúncia: manda POST /bully/renunciar à líder do painel e mostra quem recusa', () async {
+      final pedidos = <String>[];
+      var renunciou = false;
+      Handler ag(int i) => (r) {
+            if (r.method == 'POST') {
+              pedidos.add('${r.url.port - 4000} ${r.url.path} ${r.headers['Authorization']}');
+              renunciou = true;
+              return json(200, {'mensagem': 'A agência 2 renunciou.'});
+            }
+            if (i == 2 && renunciou) {
+              return json(200, {'liderAtual': 1, 'epoca': 4, 'recusandoLideranca': true, 'recusaRestanteSegundos': 12.4});
+            }
+            return json(200, {'liderAtual': renunciou ? 1 : 2, 'epoca': renunciou ? 4 : 3});
+          };
+      final api = apiCom({0: ag(0), 1: ag(1), 2: ag(2)})..token = 'tok-operador';
+      final n = LiderancaNotifier(api);
+      await n.atualizarAgora();
+      final r = await n.renunciar();
+      expect(r.ok, true);
+      expect(pedidos, ['2 /bully/renunciar Bearer tok-operador']);
+      expect(n.lider, 1);
+      expect(n.visoes[2]!.recusando, true);
+      expect(n.visoes[2]!.recusaRestante, 12.4);
+      n.dispose();
+    });
+
+    test('renúncia recusada (403 de quem não é operador, 429 no cooldown) mostra o detail', () async {
+      var status = 403;
+      http.Response ag(http.Request r) => r.method == 'POST'
+          ? json(status, {'detail': status == 403 ? 'Só um operador pode pedir a renúncia da líder.' : 'Tente de novo em 20 s.'})
+          : json(200, {'liderAtual': 2, 'epoca': 3});
+      final n = LiderancaNotifier(apiCom({0: ag, 1: ag, 2: ag}));
+      await n.atualizarAgora();
+      var r = await n.renunciar();
+      expect((r.ok, r.status, r.mensagem), (false, 403, 'Só um operador pode pedir a renúncia da líder.'));
+      status = 429;
+      r = await n.renunciar();
+      expect((r.ok, r.status), (false, 429));
+      expect(r.mensagem, contains('20 s'));
+      n.dispose();
+    });
+  });
+
+  test('o papel vem do login e fica guardado na sessão (só o operador vê o botão)', () async {
+    final api = apiCom({0: (_) => json(200, {'token': 't', 'usuario': 'operador', 'papel': 'operador'})});
+    final s1 = SessaoNotifier(api, caixa);
+    expect(s1.operador, false);
+    await s1.entrar('operador', 'senha-operador');
+    expect(s1.operador, true);
+    expect(SessaoNotifier(api, caixa).operador, true); // reabrir o app
+    final api2 = apiCom({0: (_) => json(200, {'token': 't', 'usuario': 'ana'})}); // agência antiga, sem "papel"
+    final s2 = SessaoNotifier(api2, caixa);
+    await s2.entrar('ana', 'senha-ana');
+    expect(s2.operador, false);
   });
 }

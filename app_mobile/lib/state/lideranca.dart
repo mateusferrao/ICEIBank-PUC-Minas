@@ -26,7 +26,11 @@ class VisaoAgencia {
   final int? lider;
   final int? epoca;
   final bool emEleicao;
-  const VisaoAgencia({this.lider, this.epoca, this.emEleicao = false});
+  /// Funcionalidade adicional (D23): esta agência renunciou e recusa a liderança
+  /// por mais `recusaRestante` segundos.
+  final bool recusando;
+  final double? recusaRestante;
+  const VisaoAgencia({this.lider, this.epoca, this.emEleicao = false, this.recusando = false, this.recusaRestante});
 }
 
 class LiderancaNotifier extends ChangeNotifier with WidgetsBindingObserver {
@@ -113,8 +117,13 @@ class LiderancaNotifier extends ChangeNotifier with WidgetsBindingObserver {
           final r = await api.lider(i);
           final l = r['liderAtual'];
           final e = r['epoca'];
+          final resta = r['recusaRestanteSegundos'];
           return VisaoAgencia(
-              lider: l is int ? l : null, epoca: e is int ? e : null, emEleicao: r['emEleicao'] == true);
+              lider: l is int ? l : null,
+              epoca: e is int ? e : null,
+              emEleicao: r['emEleicao'] == true,
+              recusando: r['recusandoLideranca'] == true,
+              recusaRestante: resta is num ? resta.toDouble() : null);
         } catch (_) {
           return null; // qualquer falha numa agência conta como "sem resposta"
         }
@@ -156,6 +165,22 @@ class LiderancaNotifier extends ChangeNotifier with WidgetsBindingObserver {
     lider = v.lider;
     epoca = v.epoca;
     atualizadoEm = DateTime.now();
+  }
+
+  /// Pede a renúncia à líder que o painel mostra. Devolve (ok, mensagem, status).
+  Future<({bool ok, String mensagem, int? status})> renunciar() async {
+    final alvo = lider;
+    if (alvo == null) return (ok: false, mensagem: 'Nenhuma líder conhecida agora.', status: null);
+    try {
+      final r = await api.renunciar(alvo);
+      await atualizarAgora();
+      return (ok: true, mensagem: '${r['mensagem'] ?? 'A agência $alvo renunciou.'}', status: 200);
+    } on ApiErro catch (e) {
+      final msg = e.deRede
+          ? 'Sem resposta da agência $alvo. Veja no painel se a liderança mudou antes de pedir de novo.'
+          : e.mensagem;
+      return (ok: false, mensagem: msg, status: e.status);
+    }
   }
 
   @override

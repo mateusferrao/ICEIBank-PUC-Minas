@@ -178,6 +178,10 @@ class Api {
       _req(Ambiente.agenciaDe(conta), 'POST', '/contas/$conta/sincronizar',
           corpo: {'tipo': tipo, 'valor': valor, 'vetorConhecido': vetorConhecido}, chave: chave);
 
+  /// Funcionalidade adicional (D23/D26): pede à agência líder que renuncie. Só o
+  /// usuário com papel "operador" consegue (os outros recebem 403).
+  Future<Map<String, dynamic>> renunciar(int agencia) => _req(agencia, 'POST', '/bully/renunciar');
+
   /// GET /bully/lider (público), com timeout curto: é chamado a cada 3 s.
   Future<Map<String, dynamic>> lider(int agencia, {Duration limite = const Duration(milliseconds: 1500)}) =>
       _req(agencia, 'GET', '/bully/lider', limite: limite, autenticado: false);
