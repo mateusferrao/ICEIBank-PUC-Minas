@@ -45,6 +45,22 @@ ficam marcados `PENDENTE-ANDROID` no REQUISITOS.md.
 | 14 | Sair, entrar como `bruno` | Só a conta 1 dele; nada da Ana | |
 | 15 | Botão Home do Android por 10 s, depois voltar ao app | Com `$env:BULLY_LOG_HEARTBEAT=1`, os GET /bully/lider param e voltam | |
 | 16 | Fechar o app e abrir de novo | Continua logado (sessão guardada) | |
+| 17 | **Modo avião ligado** (agências no ar). Abrir a conta 0 e depositar 10 | Sem erro: aviso laranja "guardado como pendente (sem conexão)", cartão "pendente de sincronização", "Saldo provisório" = confirmado + 10. **Print `app-offline.png`** (com um terminal mostrando `Get-Date`) | |
+| 18 | Desligar o modo avião e **não tocar em nada** | Em poucos segundos o cartão some, o saldo confirmado sobe 10 e aparece "Depósito de R$ 10,00 sincronizado às HH:MM:SS". **Print `app-sincronizacao.png`** (ou antes/depois) | |
+| 19 | Modo avião; depositar 5 pelo app. No PowerShell, mudar a conta por outro caminho (bloco abaixo). Desligar o modo avião | Cartão vermelho "em conflito: não aplicada", com "Saldo real agora" (já com o +1 do PowerShell) e os dois vetores. Print opcional `app-conflito.png` | |
+| 20 | Tocar em Reaplicar | Confirmação "Saldo real… Depois…"; "Sim, depósito" aplica: saldo real + 5 | |
+| 21 | Modo avião; sacar mais do que o saldo provisório | Bloqueado: "Saldo insuficiente considerando as operações pendentes" | |
+| 22 | Ainda em modo avião, depositar 2; fechar o app (deslizar para fora) e abrir de novo | A pendência continua lá; ao desligar o modo avião, ela sai sozinha | |
+
+Bloco do item 19 (troque 4000 por 4000+OFFSET):
+
+```powershell
+$t = (Invoke-RestMethod -Method Post -Uri http://localhost:4000/auth/login -ContentType 'application/json' `
+      -Body '{"usuario":"ana","senha":"senha-ana"}').token
+Invoke-RestMethod -Method Post -Uri http://localhost:4000/contas/0/depositar -ContentType 'application/json' `
+      -Headers @{Authorization = "Bearer $t"} -Body '{"valor": 1}'
+Get-Date
+```
 
 ## Prints oficiais (evidências)
 

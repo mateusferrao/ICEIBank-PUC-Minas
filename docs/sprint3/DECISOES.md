@@ -22,6 +22,19 @@ foi usado.
 RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o proxy bloqueia.
 - **D4 — E2E do app.** O app é compilado para Flutter **web** e dirigido pelo Playwright (Chromium), com o "modo avião" simulado por `setOffline`. O container não tem emulador Android nem Android SDK. Android continua sendo o alvo de entrega.
 
+- **D32 — Detalhes do modo offline que vieram das revisões da Fase 4.**
+  - **Contas independentes na fila.** Uma agência fora do ar só segura as pendências das contas dela; as outras contas seguem na mesma rodada.
+  - **Corrida de leitura.** A listagem de contas não sobrescreve uma conta que foi atualizada (por sincronização ou operação) depois que a listagem saiu. Ao reconectar, o app relê as contas e só depois envia a fila.
+  - **Retry sem emendar rodadas.** O timer de 5 s não pede outra rodada enquanto uma está em andamento (achado do E2E: com a agência fora, as rodadas emendavam sem fim).
+  - **"Talvez aplicada".** Uma pendência cujo envio ficou sem resposta, ou que estava sendo enviada quando o app fechou, é marcada. Se ela der 409, o app não diz "não foi aplicada": avisa que a agência pode já tê-la aplicado (por exemplo, se a agência reiniciou e perdeu o registro de chaves, que fica em memória) e pede para conferir o saldo real.
+  - **Reaplicar** pede confirmação mostrando o saldo real e o saldo depois, e não aceita toque duplo. A pendência nova é gravada antes de a antiga ser apagada.
+  - **Ordem da fila** por um contador do app (`seq`), não pela hora do aparelho.
+  - **Telas.** O número grande é sempre o saldo confirmado pela agência; o provisório aparece embaixo, em laranja. Uma mensagem velha some quando deixa de valer (pendência enviada ou em conflito; "sem conexão" quando a conexão volta). A conta mostra as pendências já enviadas, com a hora. O texto da fila diz o motivo real (sem conexão, agência sem resposta ou aguardando a operação anterior). A tela de login, num 401 com fila, diz que as pendências continuam guardadas e que não precisa refazer.
+  - **Depois de um conflito**, uma operação nova da mesma conta parte do vetor do cache, que já tem o estado real que a pessoa viu. As pendências antigas, feitas antes do conflito, continuam com o vetor antigo e podem dar 409 de novo: nada é aplicado sobre um estado que a pessoa não viu.
+  - **Entradas ilegíveis** no armazenamento local são deixadas de lado e contadas, sem travar o app.
+  - Uma conta que sumiu da agência, mas tem pendências, continua na lista (marcada) até a pessoa remover as pendências.
+  - Fila e cache são por usuário, não por endereço: trocar o host na configuração (ex.: `10.0.2.2` → IP do PC) continua enviando a mesma fila, porque é o mesmo conjunto de agências.
+
 ## Backend
 
 - **D5 — Autenticação do `/sincronizar`.** JWT mais posse, como todas as rotas de conta desde o Sprint 1. O exemplo do roteiro não tem autenticação, mas segui-lo deixaria qualquer pessoa depositar ou sacar em qualquer conta.

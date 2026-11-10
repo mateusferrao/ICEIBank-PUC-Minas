@@ -313,3 +313,100 @@ O que precisou ser pensado de outro jeito por ser mobile:
 - **Navegação.** O web troca de aba numa página só. No app há telas empilhadas
   (lista → conta), e quando a sessão expira é preciso fechar as telas abertas para
   o login aparecer. Esse foi um bug que o E2E encontrou e que foi corrigido.
+
+## Parte F - App offline-first (seção 10.3)
+
+Os números vêm de `docs/sprint3/e2e/fase4-offline.md`: app compilado para web,
+modo avião simulado com `setOffline` do Chromium, agências reais. O modo avião de
+verdade no emulador ainda precisa ser conferido (`docs/sprint3/ANDROID-SMOKE.md`).
+
+**1. Qual biblioteca de armazenamento local, e por quê?**
+
+**`hive_ce`** (decisão D9), um banco chave-valor em Dart puro, com uma caixa
+(`box`) para o cache de contas e outra para a fila, **separadas por usuário**
+(`cache_<usuario>`, `fila_<usuario>`).
+
+O motivo principal: o app precisava rodar em **Android e na web**, porque os
+testes de ponta a ponta usam o Flutter web no Chromium. Alternativas consideradas
+(dados do pub.dev em 10/11/2026):
+- **`hive` original:** a mesma ideia, mas sem publicação desde 30/06/2022. O
+  `hive_ce` é o fork mantido e compatível.
+- **`sqflite`:** SQL de verdade, mas não roda na web.
+- **`drift`:** SQL tipado e roda na web, mas lá exige `sqlite3.wasm` e um worker.
+  Seria peso demais para guardar algumas contas e uma fila.
+- **`shared_preferences`:** não é um banco, só pares soltos de texto.
+
+O que é guardado é pequeno e simples: para cada conta, o saldo, o `vetorAtual` e a
+hora da última atualização; para cada pendência, conta, tipo, valor, o vetor
+conhecido, a `Idempotency-Key` e o estado. Não há consulta complexa, então um
+banco chave-valor basta. Na web, o Hive grava no IndexedDB: o E2E recarregou a
+página com uma pendência na fila e ela continuou lá e sincronizou depois.
+
+**2. Na tarefa 5, o que aconteceu na tela quando a sincronização foi recusada?**
+
+No E2E, o app ficou offline com um depósito de R$ 10,00 pendente sobre um saldo de
+R$ 130,00. Nesse meio tempo, a conta recebeu R$ 50,00 por fora (o mesmo efeito do
+frontend web ou do `Invoke-RestMethod`). Quando a rede voltou, a agência respondeu
+409 e a tela mostrou:
+- a pendência mudou de "pendente de sincronização" para **"em conflito: não
+  aplicada"**, em vermelho, com a frase "Conflito: a conta 0 mudou enquanto o app
+  estava sem conexão. A operação não foi aplicada.";
+- logo abaixo, o **estado real**: "Saldo real agora: R$ 180,00 · sua operação:
+  depósito de R$ 10,00", o vetor que o app conhecia contra o vetor atual da conta
+  (por exemplo [8, 5, 3] × [9, 5, 3]) e a hora da recusa;
+- o saldo da tela passou a ser o real (R$ 180,00), e o saldo provisório deixou de
+  contar a operação recusada;
+- dois botões: **Reaplicar** e **Descartar**.
+
+Reaplicar abre uma confirmação com o resultado ("Saldo real: R$ 180,00. Depois:
+R$ 190,00."). No teste, confirmar levou o saldo a R$ 190,00. Em outro conflito,
+Descartar removeu a pendência sem aplicar nada.
+
+Por que assim: **nada é aplicado sem a pessoa saber** (decisão D12). O 409 quer
+dizer "a conta mudou desde que você olhou". Num depósito, reaplicar quase sempre é
+o certo, mas num saque pode não ser: se o outro canal foi um saque grande, a
+pessoa pode desistir. Um retry automático tomaria essa decisão por ela. Reaplicar
+é uma decisão nova, então vai com uma **chave de idempotência nova** e o vetor que
+veio no 409. As pendências seguintes da mesma conta ficam esperando a decisão,
+porque a ordem importa e o vetor de cada uma vem da anterior.
+
+**3. Que risco a UI otimista traz para um banco, e como o design reduz?**
+
+O risco é a pessoa **acreditar num saldo que não existe**: ela vê R$ 125,00, conta
+com esse dinheiro e só depois descobre que a operação foi recusada, ou que um saque
+deixaria a conta negativa. Outro risco é a operação ser **aplicada duas vezes**
+quando a resposta se perde e o app reenvia.
+
+O que o app faz:
+- **Saldo provisório separado do saldo confirmado.** Nas duas telas (lista e
+  conta), o número grande é o "Saldo confirmado pela agência". O provisório aparece
+  embaixo, em laranja: "Saldo provisório: R$ 125,00 (com 1 operação pendente de
+  sincronização)". Cada pendência tem seu cartão com o estado, e o aviso de
+  "guardado como pendente" sai em laranja com um relógio, não em verde.
+- **Confirmação do envio.** Quando a fila sai, a conta mostra "Depósito de R$ 25,00
+  sincronizado às 14:11:40 · saldo confirmado R$ 125,00".
+- **Saque offline limitado ao saldo provisório.** No teste, um saque de R$ 500,00
+  com provisório de R$ 130,00 foi bloqueado na hora.
+- **Transferência não vai para a fila** (decisão D8). Ela mexe em duas contas,
+  talvez em duas agências, e o crédito vai pelo RabbitMQ. Offline, o app diz
+  "Sem conexão: transferência precisa da agência no ar".
+- **Exatamente uma vez.** Toda operação recebe uma `Idempotency-Key` quando a pessoa
+  confirma, e a mesma chave vai na fila. Se a agência aplicou e a resposta se
+  perdeu, o reenvio recebe a resposta original e não aplica de novo (teste "timeout
+  no envio online" e checagem de saldo no fim do E2E).
+- **Fila persistida antes do envio.** Cada pendência é gravada no Hive antes da
+  primeira tentativa. Se o app fechar no meio, ela volta como pendente.
+- **Recusa visível.** Conflito (409) e erros como saldo insuficiente (400) ficam na
+  tela até a pessoa decidir. Um token expirado (401) não perde a fila: a tela de
+  login diz "Sua operação pendente continua guardada neste aparelho e será enviada
+  sozinha depois que você entrar. Não precisa refazer.", porque refazer, aí sim,
+  duplicaria.
+- **Quando nem a chave garante.** O registro de chaves da agência fica em memória.
+  Se ela reiniciar depois de aplicar uma operação cuja resposta se perdeu, o reenvio
+  dá 409. Nesse caso o app não diz "não foi aplicada": avisa que ela pode já ter
+  entrado e pede para conferir o saldo real antes de reaplicar.
+
+Medição: entre a rede voltar e a pendência sumir, **0,2 s** no E2E (Flutter web
+no Chromium). O retry periódico (a cada 5 s) cobriu o caso "rede ligada, agência
+fora do ar". As revisões da fase acharam e o E2E confirmou um bug real nesse retry:
+com a agência fora, ele emendava rodadas sem fim. Foi corrigido (D32).

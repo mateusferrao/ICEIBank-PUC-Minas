@@ -1,6 +1,6 @@
 # E2E da Fase 3: app Flutter (web) com as agências reais
 
-Execução real em 10/11/2026 13:03:30 até 13:05:33 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
+Execução real em 10/11/2026 14:16:59 até 14:19:02 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
 
 **Resultado: 32/32 verificações OK.**
 
@@ -10,14 +10,14 @@ Execução real em 10/11/2026 13:03:30 até 13:05:33 (America/Sao_Paulo), no con
 | 2 | login válido abre a tela principal (JWT guardado) | OK |  |
 | 3 | topo mostra a líder atual sem a pessoa tocar em nada | OK | Líder atual: Agência 2 Líder: Ag 2 |
 | 4 | painel: líder atual = Agência 2 e as 3 agências dizem 2 | OK | Agência 0 diz que a líder é a 2 (época 2) \| Agência 1 diz que a líder é a 2 (época 2) \| Agência 2 diz que a líder é a 2 (época 2) |
-| 5 | painel mostra a fonte e o horário da informação | OK | Fonte: Agência 0 às 13:03:39 · consulta automática nº 1 |
+| 5 | painel mostra a fonte e o horário da informação | OK | Fonte: Agência 0 às 14:17:09 · consulta automática nº 1 |
 | 6 | o painel consulta sozinho: o contador de consultas automáticas sobe sem tocar na tela | OK | consulta nº 1 -> nº 3 em 6,5 s |
 | 7 | criar conta 0 (agência 0, saldo 100) | OK | Conta 0 criada na agência 0 (saldo R$ 100,00). |
 | 8 | criar conta 3 (também agência 0) | OK | Conta 3 criada na agência 0 (saldo R$ 0,00). |
 | 9 | criar conta que já existe mostra "Conta já existe." | OK | Conta já existe. |
 | 10 | lista mostra as contas 0 e 3 | OK |  |
 | 11 | consulta de saldo: conta 0 = R$ 100,00 | OK | R$ 100,00 |
-| 12 | a tela da conta mostra o vetor da conta | OK | Agência 0 · vetor da conta [6, 2, 4] · atualizado às 13:03:47 |
+| 12 | a tela da conta mostra o vetor da conta | OK | Agência 0 · vetor da conta [5, 5, 3] · atualizado às 14:17:17 |
 | 13 | depósito de 25 -> saldo 125,00 | OK | Depósito de R$ 25,00 ok. Novo saldo da conta 0: R$ 125,00. |
 | 14 | saque acima do saldo mostra "Saldo insuficiente." na tela | OK | Saldo insuficiente. |
 | 15 | valor zero é recusado na tela antes de chamar a agência | OK | Informe um valor maior que zero. |
@@ -26,22 +26,22 @@ Execução real em 10/11/2026 13:03:30 até 13:05:33 (America/Sao_Paulo), no con
 | 18 | saldo da origem atualiza sozinho: 105,00 | OK | R$ 105,00 |
 | 19 | transferência entre agências 0 -> 1 avisa que o crédito vai pelo RabbitMQ | OK | Débito feito na conta 0. O crédito vai pelo RabbitMQ para a agência 1, que confere a conta 1 (se ela não existir, o valor fica retido: limitação conhecida do Sprint 2). |
 | 20 | transferência para conta inexistente mostra "Conta de destino não encontrada." | OK | Conta de destino não encontrada. |
-| 21 | agência 0 parada: depósito avisa que pode ter sido aplicado e que repetir é seguro | OK | Sem resposta da agência 0. A operação pode ter sido aplicada: confira o saldo. Repetir pelo app é seguro (vai com a mesma chave e não duplica). |
-| 22 | repetir o mesmo depósito (mesma chave) aplica uma vez só: saldo 100 + 10 = 110,00 | OK | R$ 110,00 |
-| 23 | lista atualizada: conta 0 = 110,00 e conta 3 = 20,00 | OK | 0 Conta 0 Agência 0 · vetor [13, 2, 4] R$ 110,00 \| 0 Conta 3 Agência 0 · vetor [10, 2, 4] R$ 20,00 |
-| 24 | derrubar a líder 2 com o app aberto: o painel troca sozinho para a Agência 1 | OK | em 3.3s, sem tocar na tela |
+| 21 | agência 0 parada: o depósito sem resposta vai para a fila (a mesma chave), sem pedir para repetir | OK | Depósito de R$ 10,00 guardado como pendente (a agência 0 não respondeu). Saldo provisório: R$ 110,00. Será enviado sozinho, sem você precisar fazer nada. |
+| 22 | a agência volta e a fila reenvia com a mesma chave: aplica uma vez só, saldo 100 + 10 = 110,00 | OK | R$ 110,00 |
+| 23 | lista atualizada: conta 0 = 110,00 e conta 3 = 20,00 | OK | 0 Conta 0 Agência 0 · vetor [12, 5, 3] R$ 110,00 \| 0 Conta 3 Agência 0 · vetor [9, 5, 3] R$ 20,00 |
+| 24 | derrubar a líder 2 com o app aberto: o painel troca sozinho para a Agência 1 | OK | em 3.6s, sem tocar na tela |
 | 25 | painel mostra a agência 2 sem resposta | OK | Agência 2 sem resposta |
-| 26 | o painel mostra a troca "Agência 2 → Agência 1" | OK | Troca vista às 13:04:08: Agência 2 → Agência 1 |
+| 26 | o painel mostra a troca "Agência 2 → Agência 1" | OK | Troca vista às 14:17:38: Agência 2 → Agência 1 |
 | 27 | religando a 2, o painel volta sozinho para a Agência 2 | OK |  |
-| 28 | agência 1 fora do ar: a lista avisa que está parcial | OK | Lista parcial: agência(s) 1 não responderam. |
+| 28 | agência 1 fora do ar: a lista avisa que está parcial | OK | A agência 1 não respondeu: as contas de lá mostram o último dado guardado, e depósitos e saques nelas ficam pendentes. |
 | 29 | bruno entra depois da ana (com a agência 0 fora): não aparece nenhuma conta da ana, só a dele | OK | ok |
-| 30 | token expirado: o app volta ao login com "Sessão expirada" | OK | Sessão expirada: a última operação não foi feita. Faça login novamente. |
+| 30 | token expirado: o app volta ao login com "Sessão expirada" | OK | Sessão expirada. Faça login novamente. A última operação não foi feita. |
 | 31 | nenhum erro de JavaScript/Flutter inesperado na página | OK |  |
 | 32 | conciliação no backend: conta 0 = 100+25-20-5+10 (uma vez só) = 110; conta 3 = 20; conta 1 (bruno) = 5 | OK | {0: 110.0, 3: 20.0, 1: 5.0} |
 
 ## Observações e medições
 
 - Durante a troca o painel chegou a mostrar o aviso de transição (líder não responde / eleição).
-- Failover visto pelo app: 3.3s entre derrubar a líder e o painel mostrar a Agência 1 (polling de 3 s).
+- Failover visto pelo app: 3.6s entre derrubar a líder e o painel mostrar a Agência 1 (polling de 3 s).
 - Esperando o token de 1 minuto expirar (TOKEN_USUARIO_MINUTOS=1 só neste teste)...
 - Prints da execução em docs/sprint3/e2e/prints (Flutter web no Chromium; não são do Android).

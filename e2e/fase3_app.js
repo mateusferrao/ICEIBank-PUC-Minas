@@ -166,14 +166,15 @@ async function abrirConta(page, n) { await tocar(page, `conta-${n}`); await exis
     await fetch(`${CONTROLE}/suspender/0`);
     await campo(page, 'conta-valor', '10');
     await tocar(page, 'conta-depositar');
-    checar('agência 0 parada: depósito avisa que pode ter sido aplicado e que repetir é seguro',
-      await esperarTexto(page, 'conta-msg', /pode ter sido aplicada/, 12000), await texto(page, 'conta-msg'));
+    // Desde a Fase 4 (offline-first), o depósito sem resposta não vira erro: vai
+    // sozinho para a fila com a MESMA chave, e a pessoa não precisa repetir.
+    checar('agência 0 parada: o depósito sem resposta vai para a fila (a mesma chave), sem pedir para repetir',
+      await esperarTexto(page, 'conta-msg', /guardado como pendente \(a agência 0 não respondeu\)/, 12000),
+      await texto(page, 'conta-msg'));
     await fetch(`${CONTROLE}/retomar/0`);
-    await page.waitForTimeout(1500);
-    await campo(page, 'conta-valor', '10');
-    await tocar(page, 'conta-depositar');
-    checar('repetir o mesmo depósito (mesma chave) aplica uma vez só: saldo 100 + 10 = 110,00',
-      await esperarTexto(page, 'conta-saldo', /110,00/), await texto(page, 'conta-saldo'));
+    checar('a agência volta e a fila reenvia com a mesma chave: aplica uma vez só, saldo 100 + 10 = 110,00',
+      (await esperarTexto(page, 'conta-saldo', /110,00/, 25000)) && (await page.locator(sel('pendencia-0')).count()) === 0,
+      await texto(page, 'conta-saldo'));
     await voltar(page);
     await tocar(page, 'contas-atualizar');
     checar('lista atualizada: conta 0 = 110,00 e conta 3 = 20,00',
@@ -210,7 +211,7 @@ async function abrirConta(page, n) { await tocar(page, `conta-${n}`); await exis
     await fetch(`${CONTROLE}/suspender/1`);
     await tocar(page, 'aba-contas');
     await tocar(page, 'contas-atualizar');
-    checar('agência 1 fora do ar: a lista avisa que está parcial', await esperarTexto(page, 'aviso-parcial', /agência\(s\) 1/),
+    checar('agência 1 fora do ar: a lista avisa que está parcial', await esperarTexto(page, 'aviso-parcial', /agência 1 não respondeu/),
       await texto(page, 'aviso-parcial'));
     await fetch(`${CONTROLE}/retomar/1`);
 

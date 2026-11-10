@@ -120,12 +120,12 @@ emulador.
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| F1 | Armazenamento local (decisão D9: `hive_ce`) do saldo e do `vetorAtual` de cada conta consultada; a tela de saldo funciona offline com o último dado | 4 | [ ] |
-| F2 | Depósito/saque **sem conexão com a agência responsável** não falha: vai para a fila com o `vetorAtual` do momento | 4 | [ ] |
-| F3 | UI otimista: saldo provisório imediato + indicação visual clara de "pendente" | 4 | [ ] |
-| F4 | Sincronização automática ao reconectar (`connectivity_plus`), sem a pessoa apertar nada | 4 | [ ] |
-| F5 | 409 tratado de forma visível: avisa e mostra o estado real da conta (decisão D12: Reaplicar / Descartar) | 4 | [ ] |
-| F6 | Tarefa 10.2 passo 5: operação offline + mudança por outro caminho (web ou PowerShell) → 409 visível | 4 | [ ] |
+| F1 | Armazenamento local (decisão D9: `hive_ce`) do saldo e do `vetorAtual` de cada conta consultada; a tela de saldo funciona offline com o último dado | 4 | [x] `lib/data/armazenamento.dart` (caixas `cache_<usuario>`/`fila_<usuario>`); E2E nº 1, 4, 5 e reload (IndexedDB na web) em [`e2e/fase4-offline.md`](e2e/fase4-offline.md) |
+| F2 | Depósito/saque **sem conexão com a agência responsável** não falha: vai para a fila com o `vetorAtual` do momento | 4 | [x] sem rede e também com a agência parada e a rede ligada (D13); E2E em [`e2e/fase4-offline.md`](e2e/fase4-offline.md); testes `test/offline_test.dart` |
+| F3 | UI otimista: saldo provisório imediato + indicação visual clara de "pendente" | 4 | [x] o saldo confirmado fica separado do provisório (laranja), nas duas telas; saque acima do provisório é bloqueado; E2E em [`e2e/fase4-offline.md`](e2e/fase4-offline.md) |
+| F4 | Sincronização automática ao reconectar (`connectivity_plus`), sem a pessoa apertar nada | 4 | [x] `connectivity_plus` + retry a cada 5 s; sincronizou em 0,2 s após reconectar (Flutter web); E2E em [`e2e/fase4-offline.md`](e2e/fase4-offline.md) |
+| F5 | 409 tratado de forma visível: avisa e mostra o estado real da conta (decisão D12: Reaplicar / Descartar) | 4 | [x] cartão "em conflito: não aplicada" com saldo real, vetor conhecido × atual e hora; Reaplicar pede confirmação mostrando o saldo depois; E2E em [`e2e/fase4-offline.md`](e2e/fase4-offline.md) |
+| F6 | Tarefa 10.2 passo 5: operação offline + mudança por outro caminho (web ou PowerShell) → 409 visível | 4 | [~] no E2E o "outro caminho" é a API REST chamada pelo servidor de controle (o mesmo que um `Invoke-RestMethod`); o `demo-sprint3.ps1` (Fase 6) usa `Invoke-RestMethod` de verdade; E2E em [`e2e/fase4-offline.md`](e2e/fase4-offline.md) |
 | F7 | Modo avião real no emulador | 4 | PENDENTE-ANDROID |
 
 ## X — Funcionalidade adicional (seção 2.1; regra completa no Sprint 1, README.md seção 2.1)
@@ -160,8 +160,8 @@ aluno refazer tudo no Windows e no emulador.
 | EV4 | `app-lider-atual.png` | 8.2 | 3 | app aberto, painel na líder 2 | Flutter web (Chromium) + terminal | [ ] · versão Android = PENDENTE-ANDROID |
 | EV5 | `app-failover.png` | 8.2 | 3 | derrubar a líder com o app aberto | Flutter web + terminal | [ ] · versão Android = PENDENTE-ANDROID |
 | EV6 | `conflito-sincronizacao.png` | 9.5 | 2 | sync com vetor antigo → 409 | Linux / pwsh | [ ] |
-| EV7 | `app-offline.png` | 10.2 | 4 | "modo avião" + depósito pendente | Flutter web offline (Chromium) | [ ] · modo avião real = PENDENTE-ANDROID |
-| EV8 | `app-sincronizacao.png` | 10.2 | 4 | reconectar → sincroniza sozinho | Flutter web + terminal | [ ] · versão Android = PENDENTE-ANDROID |
+| EV7 | `app-offline.png` | 10.2 | 4 | "modo avião" + depósito pendente | Flutter web offline (Chromium) | [~] versão web real em `docs/sprint3/e2e/prints/app-offline.png`; modo avião real = PENDENTE-ANDROID |
+| EV8 | `app-sincronizacao.png` | 10.2 | 4 | reconectar → sincroniza sozinho | Flutter web + terminal | [~] versão web real (antes/depois lado a lado) em `docs/sprint3/e2e/prints/app-sincronizacao.png`; versão Android = PENDENTE-ANDROID |
 | EV9 | `funcionalidade-adicional.png` | 2.1 | 5 | renúncia da líder | Flutter web + pwsh | [ ] |
 
 ## Q — Perguntas para o RESPOSTAS.md (com base no comportamento observado)
@@ -194,7 +194,7 @@ aluno refazer tudo no Windows e no emulador.
 | CM3 | `feat(observabilidade): adiciona historico de liderancas` | `historico_lideranca.py` + EV3 (evidência na Fase 6) | 7.2 | [x] (adaa788) |
 | CM4 | `feat(mobile): implementa app Flutter com painel de lideranca` | `app_mobile` + EV4, EV5. Ressalva: o commit becbe47 tem só o app; os prints oficiais saem do `demo-sprint3.ps1` na Fase 6 | 8.2 | [~] |
 | CM5 | `feat(offline-first): adiciona endpoint de sincronizacao com deteccao de conflito via vetor` | `agencia/src` + EV6. Ressalva: o commit a09b98f tem só o código; os prints oficiais saem todos do `demo-sprint3.ps1` na Fase 6 e entram num commit de evidências | 9.5 | [~] |
-| CM6 | `feat(mobile): implementa modo offline-first com fila de sincronizacao` | `app_mobile` + EV7, EV8 | 10.2 | [ ] |
+| CM6 | `feat(mobile): implementa modo offline-first com fila de sincronizacao` | `app_mobile` + EV7, EV8 | 10.2 | [~] commit `9053ebb` (código do app); as evidências entram em `evidencias/sprint3/` na Fase 6 (desvio: o `git add` do roteiro inclui as duas coisas no mesmo commit) |
 | CM7 | `feat(extra): ...` (commit próprio da funcionalidade adicional) | código + X4 + RESPOSTAS | 2.1 | [ ] |
 
 ## DOC — Documentação da entrega
