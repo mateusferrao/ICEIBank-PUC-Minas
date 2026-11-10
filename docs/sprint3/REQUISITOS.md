@@ -189,7 +189,7 @@ aluno refazer tudo no Windows e no emulador.
 | ID | Mensagem | Conteúdo do commit (o `git add` do roteiro) | Seção | Status |
 |---|---|---|---|---|
 | CM1 | `feat(bully): implementa mensagens de eleicao e coordenador` | serviço Bully, rotas, integração + EV1 | 5.4 | [ ] |
-| CM2 | `feat(bully): adiciona heartbeat e failover automatico` | heartbeat + EV2 | 6.3 | [ ] |
+| CM2 | `feat(bully): adiciona heartbeat e failover automatico` | heartbeat + EV2. Ressalva: o heartbeat ficou na mesma classe da eleição, então CM1 e CM2 viraram um único commit com as duas mensagens no corpo; separá-los exigiria reescrever o código só para o histórico | 6.3 | [~] |
 | CM3 | `feat(observabilidade): adiciona historico de liderancas` | `historico_lideranca.py` + EV3 | 7.2 | [ ] |
 | CM4 | `feat(mobile): implementa app Flutter com painel de lideranca` | `app_mobile` + EV4, EV5 | 8.2 | [ ] |
 | CM5 | `feat(offline-first): adiciona endpoint de sincronizacao com deteccao de conflito via vetor` | `agencia/src` + EV6 | 9.5 | [ ] |
