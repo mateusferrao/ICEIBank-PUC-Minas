@@ -19,12 +19,13 @@ def _agora() -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
-def emitir_token_usuario(usuario: str, minutos: int | None = None) -> str:
+def emitir_token_usuario(usuario: str, minutos: int | None = None, papel: str = "cliente") -> str:
     if minutos is None:
         minutos = config.TOKEN_USUARIO_MINUTOS
     payload = {
         "sub": usuario,
         "tipo": "usuario",
+        "papel": papel,
         "iat": _agora(),
         "exp": _agora() + timedelta(minutes=minutos),
     }

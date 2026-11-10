@@ -76,6 +76,12 @@ BULLY_TIMEOUT_S = float(os.environ.get("BULLY_TIMEOUT_S", "1.0"))
 BULLY_HEARTBEAT_S = float(os.environ.get("BULLY_HEARTBEAT_S", "3.0"))
 BULLY_ATRASO_INICIAL_S = 0.5
 
+# Renúncia da líder (funcionalidade adicional, decisão D23): por quanto tempo a
+# agência que renunciou recusa a liderança, e quanto tempo depois disso ela aceita
+# um novo pedido (evita um operador fazendo a liderança "piscar").
+BULLY_RENUNCIA_S = float(os.environ.get("BULLY_RENUNCIA_S", "15"))
+BULLY_RENUNCIA_INTERVALO_S = float(os.environ.get("BULLY_RENUNCIA_INTERVALO_S", "30"))
+
 # ---------------------------------------------------------------------------
 # Sincronização offline (Sprint 3, Parte E)
 # ---------------------------------------------------------------------------
@@ -92,10 +98,14 @@ _hasher = PasswordHash((Argon2Hasher(),))
 # Lista de usuários fixa, igual nas 3 agências. As senhas ficam só como hash,
 # nunca em texto puro. Esses usuários são os donos das contas, e é o vínculo
 # conta/dono que permite a autorização por posse.
+#
+# Sprint 3 (decisão D26): o "operador" não tem contas, mas tem o papel que permite
+# pedir a renúncia da líder. O papel vai no token (claim "papel").
 USUARIOS = {
-    "ana": {"nome": "Ana", "senha_hash": _hasher.hash("senha-ana")},
-    "bruno": {"nome": "Bruno", "senha_hash": _hasher.hash("senha-bruno")},
-    "carla": {"nome": "Carla", "senha_hash": _hasher.hash("senha-carla")},
+    "ana": {"nome": "Ana", "senha_hash": _hasher.hash("senha-ana"), "papel": "cliente"},
+    "bruno": {"nome": "Bruno", "senha_hash": _hasher.hash("senha-bruno"), "papel": "cliente"},
+    "carla": {"nome": "Carla", "senha_hash": _hasher.hash("senha-carla"), "papel": "cliente"},
+    "operador": {"nome": "Operador", "senha_hash": _hasher.hash("senha-operador"), "papel": "operador"},
 }
 
 

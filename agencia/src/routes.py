@@ -41,3 +41,4 @@ def registrar_rotas(app: FastAPI) -> None:
     app.add_api_route("/bully/eleicao", bully_controller.eleicao, methods=["POST"])
     app.add_api_route("/bully/coordenador", bully_controller.coordenador, methods=["POST"])
     app.add_api_route("/bully/lider", bully_controller.lider, methods=["GET"])
+    app.add_api_route("/bully/renunciar", bully_controller.renunciar, methods=["POST"])

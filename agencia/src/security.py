@@ -48,6 +48,14 @@ async def get_agencia_servico(cred: _CredOpcional) -> int:
     return int(casamento.group(1))
 
 
+async def get_operador(cred: _CredOpcional) -> str:
+    """Token de usuário com o papel "operador" (decisão D26). Outro usuário: 403."""
+    payload = _decodificar_ou_401(cred, "usuario")
+    if payload.get("papel") != "operador":
+        raise HTTPException(status_code=403, detail="Só um operador pode pedir a renúncia da líder.")
+    return payload["sub"]
+
+
 def garantir_posse(conta: dict, usuario: str) -> None:
     if conta.get("dono") != usuario:
         raise HTTPException(
@@ -58,3 +66,4 @@ def garantir_posse(conta: dict, usuario: str) -> None:
 
 UsuarioAutenticado = Annotated[str, Depends(get_current_user)]
 AgenciaAutenticada = Annotated[int, Depends(get_agencia_servico)]
+OperadorAutenticado = Annotated[str, Depends(get_operador)]

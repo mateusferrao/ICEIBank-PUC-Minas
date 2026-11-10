@@ -348,7 +348,8 @@ def test_get_lider_e_publico_e_mostra_o_estado():
         async with rede.cliente(0) as c:
             r = await c.get("/bully/lider")
         assert r.status_code == 200
-        assert r.json() == {"idAgencia": 0, "liderAtual": 0, "epoca": rede.bully(0).epoca_lider, "emEleicao": False}
+        assert r.json() == {"idAgencia": 0, "liderAtual": 0, "epoca": rede.bully(0).epoca_lider, "emEleicao": False,
+                            "recusandoLideranca": False, "recusaRestanteSegundos": None}
     rodar(cenario)
 
 

@@ -73,7 +73,8 @@ def trocas_de_lideranca(lideres: list[dict]) -> int:
 
 def tempestade_da_subida(eventos: list[dict]) -> list[dict]:
     """Eventos da subida, até a primeira queda detectada pelo heartbeat."""
-    fim = next((k for k, e in enumerate(eventos) if e["tipo"] == "LIDER_NAO_RESPONDEU"), len(eventos))
+    fim = next((k for k, e in enumerate(eventos) if e["tipo"] in ("LIDER_NAO_RESPONDEU", "LIDER_RENUNCIOU")),
+               len(eventos))
     return eventos[:fim]
 
 
@@ -82,16 +83,27 @@ def _hora(iso: str) -> str:
 
 
 def _linha_de_lideres(eventos: list[dict]) -> list[str]:
-    """Líderes (em ordem de época) com as quedas encaixadas pela hora de parede."""
+    """Líderes (em ordem de época) com as quedas e as renúncias encaixadas pela hora
+    de parede."""
     lideres = linha_do_tempo_de_lideres(eventos)
-    quedas = sorted({(e["detalhes"]["liderAtual"], e["horaParede"][:19]) for e in eventos
-                     if e["tipo"] == "LIDER_NAO_RESPONDEU"}, key=lambda q: q[1])
+    marcos = []
+    for lider, hora in {(e["detalhes"]["liderAtual"], e["horaParede"][:19]) for e in eventos
+                        if e["tipo"] == "LIDER_NAO_RESPONDEU"}:
+        quem = sorted({e["agencia"] for e in eventos if e["tipo"] == "LIDER_NAO_RESPONDEU"
+                       and e["horaParede"][:19] == hora})
+        marcos.append((hora, f"  {_hora(hora + '+00:00')}  queda: {', '.join(quem)} não ouviu a líder {lider}"))
+    for e in eventos:
+        if e["tipo"] == "LIDER_RENUNCIOU":
+            d = e["detalhes"]
+            marcos.append((e["horaParede"][:19],
+                           f"  {_hora(e['horaParede'])}  renúncia: Agência {d['idAgencia']} deixou a liderança da "
+                           f"época {d['epoca']} (pedido de {d.get('operador', '?')}, recusa por "
+                           f"{d.get('recusaSegundos', '?')} s)"))
+    marcos.sort()
     linhas, anterior, k = [], None, 0
     for item in lideres:
-        while k < len(quedas) and quedas[k][1] <= item["horaParede"][:19]:
-            quem = sorted({e["agencia"] for e in eventos if e["tipo"] == "LIDER_NAO_RESPONDEU"
-                           and e["horaParede"][:19] == quedas[k][1]})
-            linhas.append(f"  {_hora(quedas[k][1] + '+00:00')}  queda: {', '.join(quem)} não ouviu a líder {quedas[k][0]}")
+        while k < len(marcos) and marcos[k][0] <= item["horaParede"][:19]:
+            linhas.append(marcos[k][1])
             k += 1
         reeleita = " (reeleita)" if anterior == item["idAgencia"] else ""
         linhas.append(f"  {_hora(item['horaParede'])}  Agência {item['idAgencia']} é a líder, época {item['epoca']}{reeleita}")
@@ -131,7 +143,8 @@ def main() -> None:
               f"{msgs_subida} mensagens HTTP (ELEICAO/COORDENADOR), {duracao:.2f} s do primeiro ao último evento")
     print(f"Total: {sum(1 for e in eventos if e['tipo'] == 'ELEICAO_INICIADA')} eleições iniciadas, "
           f"{len(lideres)} TORNOU_LIDER, {trocas_de_lideranca(lideres)} troca(s) de agência líder, "
-          f"{sum(1 for e in eventos if e['tipo'] == 'LIDER_NAO_RESPONDEU')} quedas detectadas pelo heartbeat")
+          f"{sum(1 for e in eventos if e['tipo'] == 'LIDER_NAO_RESPONDEU')} quedas detectadas pelo heartbeat, "
+          f"{sum(1 for e in eventos if e['tipo'] == 'LIDER_RENUNCIOU')} renúncia(s)")
     if lideres:
         print(f"Líder mais recente: Agência {lideres[-1]['idAgencia']} (época {lideres[-1]['epoca']})")
 

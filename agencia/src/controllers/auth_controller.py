@@ -15,8 +15,10 @@ def login(body: LoginIn) -> dict:
     if usuario is None or not config.verificar_senha(body.senha, usuario["senha_hash"]):
         raise HTTPException(status_code=401, detail="Usuário ou senha inválidos.")
 
-    token = auth_service.emitir_token_usuario(body.usuario)
+    papel = usuario.get("papel", "cliente")
+    token = auth_service.emitir_token_usuario(body.usuario, papel=papel)
     return {
+        "papel": papel,
         "token": token,
         "tipo": "Bearer",
         "usuario": body.usuario,

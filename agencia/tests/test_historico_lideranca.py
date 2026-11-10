@@ -66,3 +66,25 @@ def test_linha_do_tempo_ordena_pela_epoca_mesmo_com_tornou_lider_concorrentes(tm
     _escrever(tmp_path, 2, [("TORNOU_LIDER", [0, 0, 7], "2026-11-10T10:00:05+00:00", {"idAgencia": 2, "epoca": 5})])
     lideres = hl.linha_do_tempo_de_lideres(hl.eventos_de_eleicao(str(tmp_path)))
     assert [l["idAgencia"] for l in lideres] == [1, 2]
+
+
+def test_renuncia_aparece_na_linha_do_tempo_e_encerra_a_tempestade(tmp_path):
+    _escrever(tmp_path, 2, [
+        ("TORNOU_LIDER", [0, 0, 1], "2026-11-10T10:00:01+00:00", {"idAgencia": 2, "epoca": 1}),
+        ("LIDER_RENUNCIOU", [0, 0, 2], "2026-11-10T10:05:00+00:00",
+         {"idAgencia": 2, "epoca": 1, "recusaSegundos": 15, "operador": "operador", "candidatas": [0, 1]}),
+        ("TORNOU_LIDER", [0, 4, 5], "2026-11-10T10:05:16+00:00", {"idAgencia": 2, "epoca": 3}),
+    ])
+    _escrever(tmp_path, 1, [
+        ("RENUNCIA_DETECTADA", [0, 1, 2], "2026-11-10T10:05:02+00:00", {"agencia": 1, "liderAtual": 2}),
+        ("TORNOU_LIDER", [0, 2, 2], "2026-11-10T10:05:02+00:00", {"idAgencia": 1, "epoca": 2}),
+    ])
+    eventos = hl.eventos_de_eleicao(str(tmp_path))
+    linhas = hl._linha_de_lideres(eventos)
+    assert [l.split("  ", 2)[-1] for l in linhas] == [
+        "Agência 2 é a líder, época 1",
+        "renúncia: Agência 2 deixou a liderança da época 1 (pedido de operador, recusa por 15 s)",
+        "Agência 1 é a líder, época 2",
+        "Agência 2 é a líder, época 3",
+    ]
+    assert [e["tipo"] for e in hl.tempestade_da_subida(eventos)] == ["TORNOU_LIDER"]
