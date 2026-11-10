@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+from datetime import datetime, timezone
 from typing import Callable
 
 import httpx
@@ -73,6 +74,8 @@ TIPOS_BULLY = (
     "LIDER_RENUNCIOU",
     "RENUNCIA_DETECTADA",
     "RENUNCIA_ENCERRADA",
+    "RENUNCIA_RESTAURADA",
+    "LIDER_ADOTADO",
 )
 
 
@@ -134,6 +137,8 @@ class ServicoBully:
         self.intervalo_renuncia_s = intervalo_renuncia_s
         self._recusa_ate: float | None = None
         self._proxima_renuncia = 0.0
+        self._renuncia_n = 0              # identifica a renúncia em curso (para o timer)
+        self._restaurar: tuple[float, float] | None = None   # (resta, resta_cooldown) lidos do log
 
     # ------------------------------------------------------------------ ciclo
     async def iniciar(self) -> None:
@@ -141,6 +146,17 @@ class ServicoBully:
         if self._cliente is not None:
             return
         self._cliente = self._criar_cliente()
+        if self._restaurar is not None:
+            resta, resta_cooldown = self._restaurar
+            agora = asyncio.get_running_loop().time()
+            self._proxima_renuncia = agora + resta_cooldown
+            if resta > 0:
+                self._recusa_ate = agora + resta
+                self._renuncia_n += 1
+                self.registro.registrar("RENUNCIA_RESTAURADA", self.relogio.evento_local(),
+                                        {"idAgencia": self.id, "restaSegundos": round(resta, 1)})
+                self._agendar(self._fim_da_renuncia(self._renuncia_n, resta))
+            self._restaurar = None
         self._agendar(self._subida())
 
     async def parar(self) -> None:
@@ -212,6 +228,18 @@ class ServicoBully:
         return dados if isinstance(dados, dict) else None
 
     # ------------------------------------------------------------- consultas
+    def restaurar_renuncia(self, hora_parede: str, recusa_s: float) -> None:
+        """Chamado na criação da app com o último LIDER_RENUNCIOU do log: uma agência
+        que reinicia no meio da renúncia continua recusando pelo tempo que falta, e o
+        cooldown também continua (revisão da Fase 5). Aplicado em iniciar()."""
+        try:
+            passado = (datetime.now(timezone.utc) - datetime.fromisoformat(hora_parede)).total_seconds()
+        except (TypeError, ValueError):
+            return
+        resta = float(recusa_s) - passado
+        if resta + self.intervalo_renuncia_s > 0:
+            self._restaurar = (resta, resta + self.intervalo_renuncia_s)
+
     def recusando(self) -> bool:
         return self._recusa_ate is not None
 
@@ -226,6 +254,7 @@ class ServicoBully:
             "emEleicao": self.eleicao_em_andamento or self._aguardando_coordenador > 0,
             "recusandoLideranca": self._recusa_ate is not None,
             "recusaRestanteSegundos": restante,
+            "prazoRenunciaSegundos": self.renuncia_s,
         }
 
     # -------------------------------------------------------------- eleição
@@ -335,7 +364,10 @@ class ServicoBully:
             self._agendar(self.iniciar_eleicao())
             return {"aceito": False, **self.estado()}
 
-        atrasado = epoca < self.epoca_lider
+        # Renunciando, aceito COORDENADOR de ID menor só de uma época mais nova que a
+        # da última líder que conheci (um anúncio atrasado da mesma época não vale).
+        atrasado = epoca < self.epoca_lider or (
+            self.recusando() and lider_id < self.id and self.lider != lider_id and epoca <= self.epoca_lider)
         empate_menor = epoca == self.epoca_lider and self.lider is not None and lider_id < self.lider
         if atrasado or empate_menor:
             # Anúncio de uma época mais velha que a da líder atual (chegou atrasado,
@@ -358,7 +390,8 @@ class ServicoBully:
         lider = self.lider
         if lider is None:
             if self.recusando():
-                return  # renunciei: quem elege são as outras
+                await self._seguir_quem_assumiu()  # renunciei: quem elege são as outras
+                return
             if asyncio.get_running_loop().time() < self._eleicao_bloqueada_ate:
                 return  # backoff: as outras estão recusando o meu token
             await self.iniciar_eleicao()
@@ -438,6 +471,38 @@ class ServicoBully:
         await self.iniciar_eleicao()
 
     # ------------------------------------------------------------- renúncia
+    async def _seguir_quem_assumiu(self) -> None:
+        """Renunciando e sem líder conhecida (o COORDENADOR de quem assumiu pode ter
+        se perdido): pergunto às outras. Adoto a líder de época mais nova que elas
+        conhecem e guardo a maior época vista, para no fim do prazo não repetir uma
+        época já usada. Se nenhuma outra responde, encerro a renúncia antes: sem
+        ninguém para assumir, recusar só deixaria o sistema sem líder."""
+        outras = [i for i in self.urls if i != self.id]
+        visoes = dict(zip(outras, await asyncio.gather(*(self._ler_lider(i) for i in outras))))
+        if not self.recusando() or self.lider is not None:
+            return
+        vivas = {i: v for i, v in visoes.items() if v is not None}
+        if not vivas:
+            self._recusa_ate = None
+            self._renuncia_n += 1  # o timer da renúncia não vale mais
+            self.registro.registrar("RENUNCIA_ENCERRADA", self.relogio.evento_local(),
+                                    {"idAgencia": self.id, "motivo": "nenhuma outra agência no ar"})
+            await self.iniciar_eleicao()
+            return
+        epocas = [v["epoca"] for v in vivas.values() if isinstance(v.get("epoca"), int)]
+        self.epoca = max([self.epoca, *epocas])
+        melhor = max((v for v in vivas.values() if isinstance(v.get("liderAtual"), int)
+                      and v["liderAtual"] != self.id and isinstance(v.get("epoca"), int)
+                      and v["epoca"] > self.epoca_lider),
+                     key=lambda v: v["epoca"], default=None)
+        if melhor is not None:
+            self.lider = melhor["liderAtual"]
+            self.epoca_lider = melhor["epoca"]
+            self._coordenadores_aceitos += 1
+            self.registro.registrar("LIDER_ADOTADO", self.relogio.evento_local(),
+                                    {"agencia": self.id, "liderId": self.lider, "epoca": self.epoca_lider,
+                                     "fonte": melhor.get("idAgencia")})
+
     async def renunciar(self, operador: str) -> dict:
         """A líder deixa a liderança e recusa ser eleita por `renuncia_s` segundos."""
         agora = asyncio.get_running_loop().time()
@@ -457,30 +522,37 @@ class ServicoBully:
             raise RenunciaRecusada(409, "Nenhuma outra agência no ar pode assumir: a renúncia deixaria o "
                                         "sistema sem líder. Pedido recusado.")
         epoca = self.epoca_lider
+        agora = asyncio.get_running_loop().time()  # de novo: o await acima pode ter levado até 1 s
         self._recusa_ate = agora + self.renuncia_s
         self._proxima_renuncia = self._recusa_ate + self.intervalo_renuncia_s
+        self._renuncia_n += 1
         self.lider = None
         self.registro.registrar(
             "LIDER_RENUNCIOU", self.relogio.evento_local(),
             {"idAgencia": self.id, "epoca": epoca, "recusaSegundos": self.renuncia_s,
              "operador": operador, "candidatas": candidatas},
         )
-        self._agendar(self._fim_da_renuncia())
+        self._agendar(self._fim_da_renuncia(self._renuncia_n, self.renuncia_s))
         return {
-            "mensagem": f"A agência {self.id} renunciou à liderança da época {epoca}. As outras elegem a "
-                        f"nova líder pelo heartbeat; em {self.renuncia_s:g} s a agência {self.id} volta a ser "
+            "mensagem": f"A Agência {self.id} renunciou à liderança da época {epoca}. As outras elegem a "
+                        f"nova líder pelo heartbeat; em {self.renuncia_s:g} s a Agência {self.id} volta a ser "
                         "candidata.",
             "recusaSegundos": self.renuncia_s,
             "candidatas": candidatas,
             **self.estado(),
         }
 
-    async def _fim_da_renuncia(self) -> None:
-        await asyncio.sleep(self.renuncia_s)
+    async def _fim_da_renuncia(self, numero: int, espera: float) -> None:
+        await asyncio.sleep(espera)
+        if numero != self._renuncia_n or not self.recusando():
+            return  # a renúncia já foi encerrada por outro caminho
         self._recusa_ate = None
         self.registro.registrar(
             "RENUNCIA_ENCERRADA", self.relogio.evento_local(), {"idAgencia": self.id, "liderAtual": self.lider},
         )
+        # Antes de me candidatar, pergunto a época atual: se algum anúncio se perdeu,
+        # eu não conheço a época de quem assumiu e repetiria um número já usado.
+        await self._descobrir_epoca()
         await self.iniciar_eleicao()
 
     # -------------------------------------------------------------- envio

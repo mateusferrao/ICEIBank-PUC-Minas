@@ -88,6 +88,9 @@ def _reenvio(estado, chave: str | None, impressao: tuple) -> dict | None:
 
 async def criar_conta(request: Request, body: CriarContaIn, usuario: UsuarioAutenticado) -> dict:
     estado = request.app.state
+    if config.USUARIOS.get(usuario, {}).get("papel") == "operador":
+        # D26: o operador cuida da eleição, não tem contas.
+        raise HTTPException(status_code=403, detail="O operador não tem contas: entre com um usuário cliente.")
     if config.agencia_responsavel(body.id) != estado.id_agencia:
         raise HTTPException(
             status_code=400,

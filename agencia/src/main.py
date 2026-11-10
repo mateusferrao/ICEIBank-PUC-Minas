@@ -120,6 +120,11 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
         app.state.bully = ServicoBully(
             id_agencia, app.state.relogio, app.state.registro, epoca_inicial=epoca, **opcoes
         )
+        # Renúncia em curso quando a agência caiu (D23): continua pelo tempo que falta.
+        renuncias = [e for e in eventos_log if e.get("tipo") == "LIDER_RENUNCIOU"]
+        if renuncias:
+            d = renuncias[-1].get("detalhes", {})
+            app.state.bully.restaurar_renuncia(renuncias[-1].get("horaParede"), d.get("recusaSegundos", 0))
     app.state.contas = ContaRepository()
     app.state.idempotencia = Idempotencia()
     # O broker só conecta no lifespan. A fábrica `criar_broker` existe para os

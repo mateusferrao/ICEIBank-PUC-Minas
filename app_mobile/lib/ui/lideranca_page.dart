@@ -18,19 +18,23 @@ class LiderancaPage extends StatefulWidget {
 
 class _LiderancaPageState extends State<LiderancaPage> {
   Resultado? _renuncia;
+  int? _renunciouAgencia; // de qual agência é o aviso de sucesso (some quando ela retoma)
   bool _pedindo = false;
 
   /// Funcionalidade adicional (D23): só o operador (D26) vê este botão.
   Future<void> _pedirRenuncia(LiderancaNotifier l) async {
     final alvo = l.lider;
     if (alvo == null || _pedindo) return;
+    final prazo = l.visoes[alvo]?.prazoRenuncia;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Renúncia da Agência $alvo'),
-        content: const Text('A líder deixa a liderança e recusa ser eleita por alguns segundos. As outras agências '
-            'percebem pelo heartbeat e elegem a maior entre elas; no fim do prazo, a que renunciou volta a ser '
-            'candidata. Operações bancárias não param.'),
+        content: Text('A Agência $alvo deixa a liderança e recusa ser eleita por '
+            '${prazo == null ? 'um prazo definido na agência' : '${prazo.round()} s'}. As outras percebem pelo '
+            'heartbeat (até 3 s) e elegem a maior entre elas; no fim do prazo, a Agência $alvo volta a ser candidata '
+            'e, se tiver o maior ID, retoma.\n\nDepósitos, saques e transferências não param: neste sprint a líder '
+            'não coordena operações do banco.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           Semantics(
@@ -47,7 +51,10 @@ class _LiderancaPageState extends State<LiderancaPage> {
     if (r.status == 401) context.read<SessaoNotifier>().marcarExpirada(operacaoRecusada: true);
     setState(() {
       _pedindo = false;
-      _renuncia = Resultado(r.ok, r.mensagem);
+      _renunciouAgencia = r.ok ? alvo : null;
+      // 429 (cooldown) é uma recusa esperada: laranja, com relógio, não vermelho de erro.
+      _renuncia = Resultado(r.ok, '${r.ok ? 'Pedido aceito às ${hora(DateTime.now())}. ' : ''}${r.mensagem}',
+          pendente: r.status == 429);
     });
   }
 
@@ -63,14 +70,10 @@ class _LiderancaPageState extends State<LiderancaPage> {
     if (l.liderNaoResponde) return 'A líder ${l.lider} não responde: aguardando nova eleição.';
     if (l.divergencia) return 'Agências discordam por um instante (eleição em curso).';
     if (l.emEleicao) return 'Eleição em andamento (a líder pode mudar).';
-    final renunciou = [
-      for (final e in l.visoes.entries)
-        if (e.value?.recusando == true) e.key
-    ];
-    if (renunciou.isNotEmpty) {
-      final v = l.visoes[renunciou.first]!;
-      return 'Liderança estável · a Agência ${renunciou.first} renunciou e volta a ser candidata em '
-          '${v.recusaRestante?.round() ?? '?'} s.';
+    final renunciou = l.emRenuncia;
+    if (renunciou != null) {
+      return 'Liderança estável (Agência $renunciou em renúncia por mais '
+          '${l.visoes[renunciou]!.recusaRestante?.round() ?? '?'} s).';
     }
     if (l.foraDoAr > 0) {
       return 'Liderança estável · ${l.foraDoAr} ${l.foraDoAr == 1 ? 'agência fora do ar' : 'agências fora do ar'}.';
@@ -82,6 +85,11 @@ class _LiderancaPageState extends State<LiderancaPage> {
   Widget build(BuildContext context) {
     final l = context.watch<LiderancaNotifier>();
     final operador = context.watch<SessaoNotifier>().operador;
+    // O aviso de sucesso da renúncia vale enquanto ela dura; depois sai da tela.
+    final avisoRenuncia = (_renuncia?.ok == true && _renunciouAgencia != null && l.emRenuncia == null &&
+            l.lider == _renunciouAgencia)
+        ? null
+        : _renuncia;
     final tema = Theme.of(context).textTheme;
     return RefreshIndicator(
       onRefresh: l.atualizarAgora,
@@ -160,8 +168,8 @@ class _LiderancaPageState extends State<LiderancaPage> {
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Operador', style: tema.titleMedium),
-                  const Text('Renúncia da líder (funcionalidade adicional): tira a líder do cargo por alguns '
-                      'segundos, para manutenção, sem derrubar o processo.'),
+                  const Text('Renúncia da líder: tira a líder do cargo por um tempo (por exemplo, antes de uma '
+                      'manutenção), sem derrubar o processo. Ela volta sozinha no fim do prazo.'),
                   const SizedBox(height: 8),
                   Semantics(
                     identifier: 'lider-renunciar',
@@ -171,7 +179,7 @@ class _LiderancaPageState extends State<LiderancaPage> {
                       label: Text(l.lider == null ? 'Sem líder agora' : 'Pedir renúncia da Agência ${l.lider}'),
                     ),
                   ),
-                  MensagemResultado(_renuncia, identificador: 'lider-renuncia-msg'),
+                  MensagemResultado(avisoRenuncia, identificador: 'lider-renuncia-msg'),
                 ]),
               ),
             ),

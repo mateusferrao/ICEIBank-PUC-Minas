@@ -131,3 +131,94 @@ def test_login_do_operador_traz_o_papel_e_ele_nao_ve_contas():
             r = await c.post("/auth/login", json={"usuario": "ana", "senha": "senha-ana"})
             assert r.json()["papel"] == "cliente"
     rodar(cenario)
+
+
+# ----------------------------------------------- achados da revisão da Fase 5
+def test_coordenador_perdido_a_2_adota_a_lider_e_nao_repete_epoca(monkeypatch):
+    import httpx
+
+    from tests.test_bully import RoteadorAsgi, _host
+    original = RoteadorAsgi.handle_async_request
+    perder = {"sim": False}
+
+    async def com_perda(self, request):
+        if perder["sim"] and request.url.path == "/bully/coordenador" and f"{request.url.host}:{request.url.port}" == _host(2):
+            raise httpx.ConnectError("anúncio perdido", request=request)
+        return await original(self, request)
+    monkeypatch.setattr(RoteadorAsgi, "handle_async_request", com_perda)
+
+    async def cenario(rede):
+        e = await _tres(rede)
+        perder["sim"] = True
+        async with rede.cliente(2) as c:
+            await c.post("/bully/renunciar", headers=operador())
+        await aguardar(lambda: rede.lideres()[0] == 1 and rede.lideres()[1] == 1, descricao="1 assume")
+        perder["sim"] = False
+        # Sem o COORDENADOR, a 2 descobre pelo heartbeat quem assumiu.
+        await aguardar(lambda: rede.lideres()[2] == 1, descricao="2 adota a 1")
+        assert rede.eventos(2, "LIDER_ADOTADO")
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=4, descricao="2 retoma")
+        epocas = [ev["detalhes"]["epoca"] for i in range(3) for ev in rede.eventos(i, "TORNOU_LIDER")]
+        assert len(epocas) == len(set(epocas)), f"época repetida: {epocas}"
+        assert rede.bully(2).epoca_lider == e + 2
+    rodar(cenario)
+
+
+def test_reiniciar_no_meio_da_renuncia_mantem_a_recusa_e_o_cooldown():
+    async def cenario(rede):
+        await asyncio.gather(*(rede.subir(i, renuncia_s=2.0, intervalo_renuncia_s=5.0) for i in range(3)))
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="2 líder")
+        async with rede.cliente(2) as c:
+            assert (await c.post("/bully/renunciar", headers=operador())).status_code == 200
+        await aguardar(lambda: rede.lideres() == {0: 1, 1: 1, 2: 1}, descricao="1 assume")
+        await rede.derrubar(2)
+        await rede.subir(2, renuncia_s=2.0, intervalo_renuncia_s=5.0)  # o log é o mesmo (pasta temporária do teste)
+        assert rede.bully(2).recusando(), "a renúncia continua depois de reiniciar"
+        assert rede.eventos(2, "RENUNCIA_RESTAURADA")
+        await asyncio.sleep(0.5)
+        assert rede.lideres()[0] == 1 and rede.lideres()[1] == 1  # a 2 não tomou a liderança de volta na hora
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=5, descricao="2 retoma no fim do prazo")
+        async with rede.cliente(2) as c:
+            assert (await c.post("/bully/renunciar", headers=operador())).status_code == 429  # cooldown sobreviveu
+    rodar(cenario)
+
+
+def test_se_todas_as_outras_caem_durante_a_renuncia_ela_encerra_antes_e_volta_a_liderar():
+    async def cenario(rede):
+        await asyncio.gather(*(rede.subir(i, renuncia_s=30, intervalo_renuncia_s=1.0) for i in range(3)))
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="2 líder")
+        async with rede.cliente(2) as c:
+            await c.post("/bully/renunciar", headers=operador())
+        await aguardar(lambda: rede.lideres() == {0: 1, 1: 1, 2: 1}, descricao="1 assume")
+        await rede.derrubar(0)
+        await rede.derrubar(1)
+        await aguardar(lambda: rede.lideres() == {2: 2}, timeout=3, descricao="2 volta bem antes dos 30 s")
+        assert any(ev["detalhes"].get("motivo") == "nenhuma outra agência no ar"
+                   for ev in rede.eventos(2, "RENUNCIA_ENCERRADA"))
+    rodar(cenario)
+
+
+def test_renuncia_da_2_e_depois_da_1_a_0_assume_e_tudo_converge_sem_epoca_repetida():
+    async def cenario(rede):
+        e = await _tres(rede)
+        async with rede.cliente(2) as c:
+            await c.post("/bully/renunciar", headers=operador())
+        await aguardar(lambda: rede.lideres() == {0: 1, 1: 1, 2: 1}, descricao="1 assume")
+        async with rede.cliente(1) as c:
+            assert (await c.post("/bully/renunciar", headers=operador())).status_code == 200
+        await aguardar(lambda: rede.lideres() == {0: 0, 1: 0, 2: 0}, descricao="0 assume")
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=5, descricao="2 retoma")
+        epocas = [ev["detalhes"]["epoca"] for i in range(3) for ev in rede.eventos(i, "TORNOU_LIDER")]
+        assert len(epocas) == len(set(epocas)), epocas
+        assert rede.bully(2).epoca_lider > e + 2
+    rodar(cenario)
+
+
+def test_operador_nao_cria_conta():
+    async def cenario(rede):
+        await _tres(rede)
+        async with rede.cliente(0) as c:
+            tok = {"Authorization": f"Bearer {auth_service.emitir_token_usuario('operador', papel='operador')}"}
+            r = await c.post("/contas", json={"id": 0, "saldoInicial": 10}, headers=tok)
+            assert r.status_code == 403 and "operador não tem contas" in r.json()["detail"]
+    rodar(cenario)
