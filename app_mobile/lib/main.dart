@@ -26,65 +26,36 @@ Future<void> main() async {
   if (modoE2E) SemanticsBinding.instance.ensureSemantics();
   await Hive.initFlutter();
   final caixaSessao = await Hive.openBox('sessao');
-  final api = Api(Ambiente());
-  final sessao = SessaoNotifier(api, caixaSessao);
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: sessao),
-        ChangeNotifierProvider(create: (_) => ContasNotifier(api, sessao)),
-        ChangeNotifierProvider(create: (_) => LiderancaNotifier(api)),
-      ],
-      child: const IceibankApp(),
-    ),
-  );
+  final sessao = SessaoNotifier(Api(Ambiente()), caixaSessao);
+  runApp(ChangeNotifierProvider.value(value: sessao, child: const IceibankApp()));
 }
 
-class IceibankApp extends StatefulWidget {
+class IceibankApp extends StatelessWidget {
   const IceibankApp({super.key});
-
-  @override
-  State<IceibankApp> createState() => _IceibankAppState();
-}
-
-class _IceibankAppState extends State<IceibankApp> {
-  final _navegador = GlobalKey<NavigatorState>();
-  late final SessaoNotifier _sessao;
-  bool _estavaLogado = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _sessao = context.read<SessaoNotifier>();
-    _estavaLogado = _sessao.logado;
-    _sessao.addListener(_aoMudarSessao);
-  }
-
-  /// Sessão expirou (401) ou a pessoa saiu: fecha as telas abertas por cima
-  /// (por exemplo, a de uma conta), senão o login ficaria escondido embaixo delas.
-  void _aoMudarSessao() {
-    if (_estavaLogado && !_sessao.logado) {
-      _navegador.currentState?.popUntil((rota) => rota.isFirst);
-    }
-    _estavaLogado = _sessao.logado;
-  }
-
-  @override
-  void dispose() {
-    _sessao.removeListener(_aoMudarSessao);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final sessao = context.watch<SessaoNotifier>();
-    return MaterialApp(
-      navigatorKey: _navegador,
+    Widget app = MaterialApp(
       title: 'ICEIBank',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: const Color(0xFF1B5E8C), useMaterial3: true, fontFamily: 'Roboto'),
-      // A chave muda com o usuário: ao trocar de conta, a home recomeça do zero.
-      home: sessao.logado ? HomePage(key: ValueKey(sessao.usuario)) : const LoginPage(),
+      home: sessao.logado ? const HomePage() : const LoginPage(),
     );
+    if (sessao.logado) {
+      // Contas e liderança existem só durante a sessão de UM usuário. Quando a
+      // sessão termina (sair ou 401) ou outra pessoa entra, a chave abaixo muda:
+      // os controllers são descartados (o polling para) e criados do zero. Assim
+      // ninguém vê dados de quem saiu, e a navegação volta para a tela inicial
+      // (o login não fica escondido embaixo da tela de uma conta).
+      app = MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => ContasNotifier(sessao.api, sessao)),
+          ChangeNotifierProvider(create: (_) => LiderancaNotifier(sessao.api)),
+        ],
+        child: app,
+      );
+    }
+    return KeyedSubtree(key: ValueKey(sessao.logado ? 'sessao:${sessao.usuario}' : 'sem-sessao'), child: app);
   }
 }

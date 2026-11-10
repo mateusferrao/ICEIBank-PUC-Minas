@@ -27,6 +27,19 @@ class Ambiente {
 
   static int agenciaDe(int conta) => conta % numeroAgencias;
 
+  /// Valida o host digitado nas configurações: só o nome ou o IP, sem
+  /// "http://" e sem porta (a porta vem do OFFSET). Devolve a mensagem de erro,
+  /// ou null se estiver certo.
+  static String? validarHost(String host) {
+    final h = host.trim();
+    if (h.isEmpty) return null; // vazio = padrão
+    if (h.contains('://') || h.contains('/') || h.contains(' ') || h.contains(':')) {
+      return 'Use só o nome ou o IP (sem http:// e sem porta). Ex.: 10.0.2.2 ou 192.168.0.10';
+    }
+    if (Uri.tryParse('http://$h:4000/') == null) return 'Endereço inválido.';
+    return null;
+  }
+
   int porta(int agencia) => portaBase + offset + agencia;
 
   Uri url(int agencia, String caminho) => Uri.parse('http://$host:${porta(agencia)}$caminho');

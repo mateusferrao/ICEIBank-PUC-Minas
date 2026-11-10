@@ -21,6 +21,8 @@ class LiderancaPage extends StatelessWidget {
     if (l.lider == null) return 'Eleição em andamento.';
     if (l.liderNaoResponde) return 'A líder ${l.lider} não responde: aguardando nova eleição.';
     if (l.divergencia) return 'Agências discordam por um instante (eleição em curso).';
+    if (l.emEleicao) return 'Eleição em andamento (a líder pode mudar).';
+    if (l.foraDoAr > 0) return 'Liderança estável · ${l.foraDoAr} agência(s) fora do ar.';
     return 'Liderança estável.';
   }
 
@@ -59,10 +61,16 @@ class LiderancaPage extends StatelessWidget {
                 if (l.fonte != null && l.atualizadoEm != null)
                   Semantics(
                     identifier: 'lider-fonte',
-                    child: Text('Fonte: Agência ${l.fonte} às ${hora(l.atualizadoEm!)}', style: tema.bodySmall),
+                    child: Text('Fonte: Agência ${l.fonte} às ${hora(l.atualizadoEm!)} · consulta automática nº ${l.consultas}',
+                        style: tema.bodyMedium),
                   ),
                 if (l.ultimaTroca != null)
-                  Text('Última troca de líder vista às ${hora(l.ultimaTroca!)}', style: tema.bodySmall),
+                  Semantics(
+                    identifier: 'lider-troca',
+                    child: Text(
+                        'Troca vista às ${hora(l.ultimaTroca!)}: Agência ${l.liderAnterior} → Agência ${l.lider}',
+                        style: tema.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+                  ),
               ]),
             ),
           ),

@@ -20,16 +20,19 @@ class ApiErro implements Exception {
   final String mensagem;
   final Map<String, dynamic>? corpo;
 
-  /// A requisição não chegou à agência (sem rede, conexão recusada).
+  /// Não chegou resposta da agência (sem rede, conexão recusada, timeout).
   final bool semConexao;
 
-  /// Deu timeout depois de enviar: a agência pode ter aplicado a operação.
+  /// Era uma escrita e não houve resposta: a agência PODE ter aplicado a
+  /// operação (a resposta pode ter se perdido no caminho). Não dá para saber, e
+  /// na web nem dá para distinguir "não conectou" de "caiu no meio". Por isso o
+  /// app reenvia sempre com a MESMA Idempotency-Key.
   final bool talvezEnviado;
 
   ApiErro(this.mensagem, {this.status, this.corpo, this.semConexao = false, this.talvezEnviado = false});
 
   /// Erro de rede (não é resposta HTTP de erro).
-  bool get deRede => semConexao || talvezEnviado;
+  bool get deRede => semConexao;
 
   bool get conflito => status == 409 && corpo?['codigo'] == 'CONFLITO_VETOR';
 
@@ -46,6 +49,8 @@ class Api {
   Api(this.ambiente, {http.Client? cliente, this.timeout = const Duration(seconds: 5)})
       : _cliente = cliente ?? http.Client();
 
+  /// Faz a requisição. Nunca lança nada além de ApiErro: qualquer falha (rede,
+  /// endereço inválido, resposta que não é JSON) vira uma mensagem para a tela.
   Future<Map<String, dynamic>> _req(
     int agencia,
     String metodo,
@@ -55,20 +60,49 @@ class Api {
     Duration? limite,
     bool autenticado = true,
   }) async {
-    final cabecalhos = <String, String>{'Content-Type': 'application/json'};
-    if (autenticado && token != null) cabecalhos['Authorization'] = 'Bearer $token';
-    if (chave != null) cabecalhos['Idempotency-Key'] = chave;
-    final req = http.Request(metodo, ambiente.url(agencia, caminho))..headers.addAll(cabecalhos);
-    if (corpo != null) req.body = jsonEncode(corpo);
+    final escrita = metodo != 'GET';
+    final Uri uri;
+    try {
+      uri = ambiente.url(agencia, caminho);
+    } on FormatException {
+      throw ApiErro('Endereço das agências inválido ("${ambiente.host}"). Confira as configurações.',
+          semConexao: true);
+    }
+    // Um prazo só, para conexão + resposta, e que CANCELA a requisição (com
+    // .timeout() a conexão continuaria aberta e a agência ainda poderia
+    // receber a operação muito depois).
+    final prazo = limite ?? timeout;
+    final cancelar = Completer<void>();
+    final relogio = Timer(prazo, () {
+      if (!cancelar.isCompleted) cancelar.complete();
+    });
+    final req = http.AbortableRequest(metodo, uri, abortTrigger: cancelar.future);
+    if (autenticado && token != null) req.headers['Authorization'] = 'Bearer $token';
+    if (chave != null) req.headers['Idempotency-Key'] = chave;
+    if (corpo != null) {
+      req.headers['Content-Type'] = 'application/json';
+      try {
+        req.body = jsonEncode(corpo);
+      } on JsonUnsupportedObjectError {
+        relogio.cancel();
+        throw ApiErro('Valor inválido.');
+      }
+    }
 
     http.Response resposta;
     try {
-      final enviada = await _cliente.send(req).timeout(limite ?? timeout);
-      resposta = await http.Response.fromStream(enviada).timeout(limite ?? timeout);
-    } on TimeoutException {
-      throw ApiErro('A agência $agencia não respondeu a tempo.', talvezEnviado: true);
-    } on http.ClientException {
-      throw ApiErro('Sem conexão com a agência $agencia.', semConexao: true);
+      resposta = await () async {
+        final enviada = await _cliente.send(req);
+        return http.Response.fromStream(enviada);
+      }()
+          .timeout(prazo + const Duration(milliseconds: 200));
+    } catch (_) {
+      // RequestAbortedException (prazo), ClientException, SocketException,
+      // TimeoutException: não houve resposta HTTP.
+      throw _semResposta(agencia, escrita);
+    } finally {
+      relogio.cancel();
+      if (!cancelar.isCompleted) cancelar.complete();
     }
 
     Map<String, dynamic>? dados;
@@ -82,6 +116,14 @@ class Api {
     throw ApiErro(_mensagemDeErro(resposta.statusCode, dados), status: resposta.statusCode, corpo: dados);
   }
 
+  static ApiErro _semResposta(int agencia, bool escrita) => escrita
+      ? ApiErro(
+          'Sem resposta da agência $agencia. A operação pode ter sido aplicada: confira o saldo. '
+          'Repetir pelo app é seguro (vai com a mesma chave e não duplica).',
+          semConexao: true,
+          talvezEnviado: true)
+      : ApiErro('Sem conexão com a agência $agencia.', semConexao: true);
+
   static String _mensagemDeErro(int status, Map<String, dynamic>? dados) {
     final detail = dados?['detail'];
     if (detail is String) return detail;
@@ -91,27 +133,30 @@ class Api {
     return 'Erro $status da agência.';
   }
 
+  static List<Map<String, dynamic>> _lista(Map<String, dynamic> r, String campo) {
+    final v = r[campo];
+    if (v is! List) throw ApiErro('Resposta inesperada da agência.');
+    return v.whereType<Map<String, dynamic>>().toList();
+  }
+
   // ---------------------------------------------------------------- rotas
-  /// Login: tenta as 3 agências (o segredo do JWT é o mesmo nas três).
+  /// Login: tenta as 3 agências (o segredo do JWT é o mesmo nas três). Erro de
+  /// rede ou 5xx passa para a próxima; 401 (senha errada) não adianta repetir.
   Future<Map<String, dynamic>> login(String usuario, String senha) async {
-    ApiErro? ultimo;
     for (var i = 0; i < Ambiente.numeroAgencias; i++) {
       try {
         return await _req(i, 'POST', '/auth/login',
-            corpo: {'usuario': usuario, 'senha': senha}, autenticado: false);
+            corpo: {'usuario': usuario, 'senha': senha}, autenticado: false, limite: const Duration(seconds: 3));
       } on ApiErro catch (e) {
-        if (!e.deRede) rethrow; // 401 (senha errada) não adianta tentar outra
-        ultimo = e;
+        if (!e.deRede && (e.status ?? 0) < 500) rethrow;
       }
     }
     throw ApiErro('Nenhuma agência respondeu. Confira a conexão e o endereço nas configurações.',
-        semConexao: true, status: ultimo?.status);
+        semConexao: true);
   }
 
-  Future<List<Map<String, dynamic>>> listarContas(int agencia) async {
-    final r = await _req(agencia, 'GET', '/contas');
-    return (r['contas'] as List).cast<Map<String, dynamic>>();
-  }
+  Future<List<Map<String, dynamic>>> listarContas(int agencia) async =>
+      _lista(await _req(agencia, 'GET', '/contas'), 'contas');
 
   Future<Map<String, dynamic>> criarConta(int id, double saldoInicial) =>
       _req(Ambiente.agenciaDe(id), 'POST', '/contas', corpo: {'id': id, 'saldoInicial': saldoInicial});

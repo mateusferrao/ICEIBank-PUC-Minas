@@ -7,8 +7,9 @@
 //
 // Como foi feito (decisão D18):
 // - a cada 3 s pergunta às 3 agências ao mesmo tempo, com timeout de 1,5 s cada;
-// - a fonte da resposta é a agência que respondeu da última vez; se ela não
-//   respondeu agora, vale a próxima, em ordem (esse é o fallback);
+// - vale a resposta com a MAIOR época de liderança (a mais nova); em empate, a
+//   agência que foi a fonte da última vez, e depois as outras em ordem (esse é o
+//   fallback: se a agência de antes não responde, a informação vem de outra);
 // - consultar as 3 também dá a visão de cada uma ("Ag0: 2 · Ag1: 2 · Ag2: sem
 //   resposta"), e assim o painel mostra quando elas discordam (pergunta 8.3-2);
 // - a próxima consulta só é agendada depois que a atual termina (nunca duas ao
@@ -39,7 +40,12 @@ class LiderancaNotifier extends ChangeNotifier with WidgetsBindingObserver {
   int? fonte;
   DateTime? atualizadoEm;
   DateTime? ultimaTroca;
+  int? liderAnterior;
   bool consultouAlgumaVez = false;
+  /// Quantas consultas automáticas já foram feitas (mostrado no painel: prova
+  /// que ele atualiza sozinho).
+  int consultas = 0;
+  int _sequencia = 0;
 
   Timer? _timer;
   bool _ativo = false;
@@ -58,7 +64,11 @@ class LiderancaNotifier extends ChangeNotifier with WidgetsBindingObserver {
   /// queda (o heartbeat delas roda a cada 3 s).
   bool get liderNaoResponde => lider != null && visoes[lider] == null;
 
+  /// Alguma agência que respondeu está em eleição (ou esperando o COORDENADOR).
   bool get emEleicao => visoes.values.whereType<VisaoAgencia>().any((v) => v.emEleicao || v.lider == null);
+
+  /// Quantas agências não responderam na última consulta.
+  int get foraDoAr => visoes.values.where((v) => v == null).length;
 
   void iniciar() {
     if (_ativo || _descartado) return;
@@ -96,36 +106,56 @@ class LiderancaNotifier extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _consultar() async {
-    final respostas = await Future.wait(List.generate(Ambiente.numeroAgencias, (i) async {
-      try {
-        final r = await api.lider(i);
-        return VisaoAgencia(
-            lider: r['liderAtual'] as int?, epoca: r['epoca'] as int?, emEleicao: r['emEleicao'] == true);
-      } on ApiErro catch (_) {
-        return null;
+    final minha = ++_sequencia;
+    try {
+      final respostas = await Future.wait(List.generate(Ambiente.numeroAgencias, (i) async {
+        try {
+          final r = await api.lider(i);
+          final l = r['liderAtual'];
+          final e = r['epoca'];
+          return VisaoAgencia(
+              lider: l is int ? l : null, epoca: e is int ? e : null, emEleicao: r['emEleicao'] == true);
+        } catch (_) {
+          return null; // qualquer falha numa agência conta como "sem resposta"
+        }
+      }));
+      if (_descartado || minha != _sequencia) return; // chegou depois de uma consulta mais nova
+      for (var i = 0; i < respostas.length; i++) {
+        visoes[i] = respostas[i];
       }
-    }));
-    if (_descartado) return;
-    for (var i = 0; i < respostas.length; i++) {
-      visoes[i] = respostas[i];
+      consultouAlgumaVez = true;
+      consultas++;
+      _escolherLider();
+      notifyListeners();
+    } finally {
+      if (_ativo && !_descartado && minha == _sequencia) {
+        _timer?.cancel();
+        _timer = Timer(intervalo, _consultar);
+      }
     }
-    consultouAlgumaVez = true;
-    // Fallback: primeiro a agência que respondeu da última vez, depois as outras.
+  }
+
+  /// Vale a visão com líder conhecida e a maior época; em empate, a fonte de
+  /// antes e depois a menor agência (fallback).
+  void _escolherLider() {
     final ordem = [?fonte, ...List.generate(Ambiente.numeroAgencias, (i) => i)];
-    final novaFonte = ordem.firstWhere((i) => visoes[i] != null, orElse: () => -1);
-    if (novaFonte >= 0) {
-      final v = visoes[novaFonte]!;
-      if (v.lider != lider && lider != null) ultimaTroca = DateTime.now();
-      fonte = novaFonte;
-      lider = v.lider;
-      epoca = v.epoca;
-      atualizadoEm = DateTime.now();
+    int? escolhida;
+    for (final i in ordem) {
+      final v = visoes[i];
+      if (v == null || v.lider == null) continue;
+      final atual = escolhida == null ? null : visoes[escolhida]!;
+      if (atual == null || (v.epoca ?? -1) > (atual.epoca ?? -1)) escolhida = i;
     }
-    notifyListeners();
-    if (_ativo && !_descartado) {
-      _timer?.cancel();
-      _timer = Timer(intervalo, _consultar);
+    if (escolhida == null) return; // ninguém respondeu com líder: mantém a última conhecida
+    final v = visoes[escolhida]!;
+    if (lider != null && v.lider != lider) {
+      liderAnterior = lider;
+      ultimaTroca = DateTime.now();
     }
+    fonte = escolhida;
+    lider = v.lider;
+    epoca = v.epoca;
+    atualizadoEm = DateTime.now();
   }
 
   @override

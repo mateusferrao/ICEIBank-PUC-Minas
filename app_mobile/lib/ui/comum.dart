@@ -41,7 +41,21 @@ class MensagemResultado extends StatelessWidget {
   }
 }
 
-double? lerValor(String texto) {
-  final v = double.tryParse(texto.trim().replaceAll(',', '.'));
-  return (v == null || v <= 0) ? null : v;
+/// Lê um valor em reais digitado ("25", "25,50" ou "25.50"). Devolve o valor, ou
+/// a mensagem do que está errado. Recusa NaN/infinito, mais de 2 casas decimais
+/// e valores acima de R\$ 1 bilhão (o mesmo teto da agência).
+({double? valor, String? erro}) validarValor(String texto, {bool permiteZero = false}) {
+  final t = texto.trim();
+  if (t.isEmpty) return (valor: null, erro: 'Informe o valor.');
+  if (t.contains('.') && t.contains(',')) {
+    return (valor: null, erro: 'Use só a vírgula para os centavos, sem separador de milhar (ex.: 1234,56).');
+  }
+  final normal = t.replaceAll(',', '.');
+  if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(normal)) {
+    return (valor: null, erro: 'Valor inválido: use números e no máximo 2 casas decimais (ex.: 25,50).');
+  }
+  final v = double.parse(normal);
+  if (!v.isFinite || v > 1e9) return (valor: null, erro: 'Valor acima do limite de R\$ 1.000.000.000,00.');
+  if (v <= 0 && !permiteZero) return (valor: null, erro: 'Informe um valor maior que zero.');
+  return (valor: v, erro: null);
 }

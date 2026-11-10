@@ -1,6 +1,6 @@
 {
-    "name": "iceibank_app",
-    "short_name": "iceibank_app",
+    "name": "ICEIBank",
+    "short_name": "ICEIBank",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

@@ -6,7 +6,7 @@ sozinha a cada 3 s, e funciona offline (Parte F).
 
 ## Pré-requisitos
 
-- Flutter SDK (stable) instalado; `flutter doctor` sem erros críticos.
+- Flutter **3.44 ou mais novo** (as dependências pedem; testado com o 3.47.9), com `flutter doctor` sem erros críticos.
 - Emulador Android, ou celular com depuração USB.
 - As 3 agências rodando, como nos sprints anteriores (RESPOSTAS.md, "Como executar").
 

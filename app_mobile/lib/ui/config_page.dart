@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../config/ambiente.dart';
 import '../state/sessao.dart';
 
 class ConfigPage extends StatefulWidget {
@@ -18,6 +19,14 @@ class ConfigPage extends StatefulWidget {
 class _ConfigPageState extends State<ConfigPage> {
   late final TextEditingController _host;
   late final TextEditingController _offset;
+  String? _erro;
+
+  @override
+  void dispose() {
+    _host.dispose();
+    _offset.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -52,12 +61,26 @@ class _ConfigPageState extends State<ConfigPage> {
             identifier: 'config-salvar',
             child: FilledButton(
               onPressed: () async {
-                await context.read<SessaoNotifier>().configurar(_host.text, int.tryParse(_offset.text) ?? 0);
+                final erroHost = Ambiente.validarHost(_host.text);
+                final offset = int.tryParse(_offset.text.trim());
+                if (erroHost != null || offset == null || offset < 0 || offset > 60000) {
+                  setState(() => _erro = erroHost ?? 'OFFSET precisa ser um número inteiro (0 se não usa).');
+                  return;
+                }
+                await context.read<SessaoNotifier>().configurar(_host.text, offset);
                 if (context.mounted) Navigator.of(context).pop();
               },
               child: const Text('Salvar'),
             ),
           ),
+          if (_erro != null)
+            Semantics(
+              identifier: 'config-erro',
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_erro!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
+            ),
           const SizedBox(height: 16),
           Text('Agências: ${[0, 1, 2].map((i) => '${ambiente.host}:${ambiente.porta(i)}').join(', ')}'),
           const SizedBox(height: 8),

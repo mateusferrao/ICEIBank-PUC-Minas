@@ -24,10 +24,18 @@ class _LoginPageState extends State<LoginPage> {
     super.initState();
     final sessao = context.read<SessaoNotifier>();
     _usuario.text = sessao.usuario ?? '';
-    if (sessao.expirada) _erro = 'Sessão expirada. Faça login novamente.';
+    if (sessao.expirada) _erro = 'Sessão expirada: a última operação não foi feita. Faça login novamente.';
+  }
+
+  @override
+  void dispose() {
+    _usuario.dispose();
+    _senha.dispose();
+    super.dispose();
   }
 
   Future<void> _entrar() async {
+    if (_enviando) return; // Enter + toque não entram duas vezes
     setState(() {
       _enviando = true;
       _erro = null;
@@ -35,7 +43,9 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await context.read<SessaoNotifier>().entrar(_usuario.text, _senha.text);
     } on ApiErro catch (e) {
-      setState(() => _erro = e.mensagem);
+      if (mounted) setState(() => _erro = e.mensagem);
+    } catch (e) {
+      if (mounted) setState(() => _erro = 'Erro inesperado: $e');
     } finally {
       if (mounted) setState(() => _enviando = false);
     }

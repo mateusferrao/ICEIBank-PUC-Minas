@@ -24,6 +24,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<LiderancaNotifier>().iniciar();
       context.read<ContasNotifier>().carregar();
     });
@@ -42,6 +43,7 @@ class _HomePageState extends State<HomePage> {
         actions: [
           Semantics(
             identifier: 'chip-lider',
+            label: lideranca.lider == null ? null : 'Líder atual: Agência ${lideranca.lider}',
             child: ActionChip(
               avatar: const Icon(Icons.star, size: 18),
               label: Text(chip),

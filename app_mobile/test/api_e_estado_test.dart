@@ -13,6 +13,7 @@ import 'package:iceibank_app/data/api.dart';
 import 'package:iceibank_app/state/contas.dart';
 import 'package:iceibank_app/state/lideranca.dart';
 import 'package:iceibank_app/state/sessao.dart';
+import 'package:iceibank_app/ui/comum.dart';
 
 /// Agências simuladas: porta -> função que responde (ou lança, para "fora do ar").
 typedef Handler = FutureOr<http.Response> Function(http.Request r);
@@ -41,6 +42,14 @@ void main() {
   });
 
   group('Api', () {
+    test('validarHost recusa esquema, porta e espaços', () {
+      expect(Ambiente.validarHost('10.0.2.2'), isNull);
+      expect(Ambiente.validarHost(''), isNull);
+      for (final ruim in ['http://10.0.2.2', '10.0.2.2:4000', '192.168.0.10/x', 'meu pc']) {
+        expect(Ambiente.validarHost(ruim), isNotNull, reason: ruim);
+      }
+    });
+
     test('agência de cada conta é id % 3 e a porta é 4000 + offset + agência', () {
       final a = Ambiente(host: 'h', offset: 10);
       expect(Ambiente.agenciaDe(7), 1);
@@ -58,11 +67,34 @@ void main() {
       await expectLater(api.depositar(0, 1), throwsA(isA<ApiErro>().having((e) => e.mensagem, 'm', 'Dados inválidos (valor).')));
     });
 
-    test('agência fora do ar = semConexao; resposta lenta = talvezEnviado', () async {
+    test('sem resposta: leitura = semConexao; escrita = talvezEnviado (pode ter sido aplicada)', () async {
       final fora = apiCom({});
-      await expectLater(fora.consultar(0), throwsA(isA<ApiErro>().having((e) => e.semConexao, 'semConexao', true)));
+      await expectLater(fora.consultar(0),
+          throwsA(isA<ApiErro>().having((e) => e.semConexao && !e.talvezEnviado, 'só sem conexão', true)));
+      await expectLater(fora.depositar(0, 1), throwsA(isA<ApiErro>().having((e) => e.talvezEnviado, 'talvez', true)));
       final lenta = apiCom({0: (_) => Future.delayed(const Duration(seconds: 2), () => json(200, {}))});
-      await expectLater(lenta.consultar(0), throwsA(isA<ApiErro>().having((e) => e.talvezEnviado, 'talvez', true)));
+      await expectLater(lenta.consultar(0), throwsA(isA<ApiErro>().having((e) => e.semConexao, 'semConexao', true)));
+      await expectLater(lenta.sacar(0, 1), throwsA(isA<ApiErro>().having((e) => e.talvezEnviado, 'talvez', true)));
+    });
+
+    test('host inválido e resposta que não é JSON viram ApiErro (nunca outra exceção)', () async {
+      final api = apiCom({0: (_) => http.Response('<html>', 200)})..ambiente.host = '[::1';
+      await expectLater(api.consultar(0), throwsA(isA<ApiErro>()));
+      final semJson = apiCom({0: (_) => http.Response('<html>', 200)});
+      await expectLater(semJson.listarContas(0), throwsA(isA<ApiErro>()));
+      expect(await semJson.consultar(0), <String, dynamic>{});
+    });
+
+    test('GET não manda Content-Type (evita preflight); POST manda', () async {
+      final cabecalhos = <String, Map<String, String>>{};
+      final api = apiCom({0: (r) {
+        cabecalhos[r.method] = r.headers;
+        return json(200, {'id': 0, 'saldo': 1.0, 'vetorAtual': [1, 0, 0]});
+      }});
+      await api.consultar(0);
+      await api.depositar(0, 1);
+      expect(cabecalhos['GET']!.containsKey('Content-Type'), false);
+      expect(cabecalhos['POST']!['Content-Type'], startsWith('application/json'));
     });
 
     test('409 de conflito de vetor é reconhecido pelo codigo', () async {
@@ -135,6 +167,39 @@ void main() {
     });
   });
 
+  group('validarValor', () {
+    test('aceita 25, 25,50 e 25.5; recusa NaN, infinito, 3 casas, milhar e zero', () {
+      expect(validarValor('25').valor, 25);
+      expect(validarValor('25,50').valor, 25.5);
+      expect(validarValor('25.5').valor, 25.5);
+      for (final ruim in ['NaN', 'Infinity', '1,005', '1.234,56', '0', '-5', 'abc', '', '2000000000']) {
+        expect(validarValor(ruim).erro, isNotNull, reason: ruim);
+      }
+      expect(validarValor('0', permiteZero: true).valor, 0);
+    });
+  });
+
+  group('ContasNotifier (chave e sessão)', () {
+    test('reenviar a mesma operação depois de ficar sem resposta usa a MESMA chave', () async {
+      final chaves = <String?>[];
+      var responder = false;
+      final api = apiCom({0: (r) {
+        chaves.add(r.headers['Idempotency-Key']);
+        if (!responder) throw http.ClientException('caiu no meio', r.url);
+        return json(200, {'id': 0, 'saldo': 125.0, 'vetorAtual': [3, 0, 0]});
+      }});
+      final contas = ContasNotifier(api, SessaoNotifier(api, caixa));
+      final r1 = await contas.depositar(0, 25);
+      expect(r1.ok, false);
+      expect(r1.mensagem, contains('pode ter sido aplicada'));
+      responder = true;
+      expect((await contas.depositar(0, 25)).ok, true);
+      expect(chaves[0], chaves[1]);
+      expect((await contas.depositar(0, 25)).ok, true); // nova operação: nova chave
+      expect(chaves[2], isNot(chaves[0]));
+    });
+  });
+
   group('LiderancaNotifier', () {
     Handler lider(int l, {int epoca = 3}) => (_) => json(200, {'liderAtual': l, 'epoca': epoca, 'emEleicao': false});
 
@@ -172,10 +237,38 @@ void main() {
       n.dispose();
     });
 
-    test('agências discordando por um instante: divergência', () async {
+    test('agências discordando: divergência, e vale a época mais nova', () async {
       final n = LiderancaNotifier(apiCom({0: lider(2), 1: lider(1, epoca: 4)}));
       await n.atualizarAgora();
       expect(n.divergencia, true);
+      expect(n.lider, 1);
+      expect(n.fonte, 1);
+      n.dispose();
+    });
+
+    test('a troca guarda a líder anterior e o momento em que a nova apareceu', () async {
+      final agencias = <int, Handler>{0: lider(2), 1: lider(2)};
+      final n = LiderancaNotifier(apiCom(agencias));
+      await n.atualizarAgora();
+      agencias[0] = (_) => json(200, {'liderAtual': null, 'epoca': 3, 'emEleicao': true});
+      agencias[1] = (_) => json(200, {'liderAtual': null, 'epoca': 3, 'emEleicao': true});
+      await n.atualizarAgora();
+      expect(n.lider, 2); // ninguém sabe a líder: mantém a última conhecida
+      expect(n.emEleicao, true);
+      expect(n.ultimaTroca, isNull);
+      agencias[0] = lider(1, epoca: 4);
+      agencias[1] = lider(1, epoca: 4);
+      await n.atualizarAgora();
+      expect((n.liderAnterior, n.lider), (2, 1));
+      expect(n.ultimaTroca, isNotNull);
+      n.dispose();
+    });
+
+    test('resposta estranha de uma agência não para o painel', () async {
+      final n = LiderancaNotifier(apiCom({0: (_) => json(200, {'liderAtual': 'dois'}), 1: lider(2)}));
+      await n.atualizarAgora();
+      expect(n.lider, 2);
+      expect(n.consultas, 1);
       n.dispose();
     });
 

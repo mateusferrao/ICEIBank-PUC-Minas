@@ -51,14 +51,22 @@ class _ContasPageState extends State<ContasPage> {
         ],
       ),
     );
+    // Controllers locais do diálogo: não descarto aqui porque o diálogo ainda
+    // pode estar na animação de saída usando os campos.
+    final textoId = id.text.trim();
+    final textoSaldo = saldo.text;
     if (criar != true || !mounted) return;
-    final numero = int.tryParse(id.text.trim());
-    final inicial = double.tryParse(saldo.text.trim().replaceAll(',', '.')) ?? 0;
+    final numero = int.tryParse(textoId);
+    final inicial = validarValor(textoSaldo, permiteZero: true);
     if (numero == null || numero < 0) {
       setState(() => _resultado = const Resultado(false, 'Informe um número de conta válido.'));
       return;
     }
-    final r = await context.read<ContasNotifier>().criar(numero, inicial);
+    if (inicial.erro != null) {
+      setState(() => _resultado = Resultado(false, 'Saldo inicial: ${inicial.erro}'));
+      return;
+    }
+    final r = await context.read<ContasNotifier>().criar(numero, inicial.valor!);
     if (mounted) setState(() => _resultado = r);
   }
 
@@ -83,7 +91,13 @@ class _ContasPageState extends State<ContasPage> {
             ),
             Semantics(
               identifier: 'contas-nova',
-              child: FilledButton.icon(onPressed: _novaConta, icon: const Icon(Icons.add), label: const Text('Nova')),
+              child: FilledButton.icon(
+                  onPressed: () {
+                    setState(() => _resultado = null);
+                    _novaConta();
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nova')),
             ),
           ]),
           if (contas.agenciasForaDoAr.isNotEmpty)
