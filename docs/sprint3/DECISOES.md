@@ -74,11 +74,19 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
   - Um 401 na sincronização mantém a fila e pede login. Depois do login, a sincronização continua sozinha.
   - Cache e fila são separados por usuário.
 - **D16 — Criar conta pelo app.** Sim, só online, nunca vai para a fila.
+- **D31 — Detalhes do app que vieram das revisões da Fase 3.**
+  - **Por sessão.** Os controllers de contas e de liderança são criados por sessão, numa árvore com chave pelo usuário. Ao sair, ou com um 401, tudo é descartado: as contas não vazam para a próxima pessoa e a navegação volta para o começo.
+  - **Erros de rede.** Uma escrita (depósito, saque, transferência) sem resposta da agência é tratada como "pode ter sido aplicada", porque na web nem dá para distinguir "não conectou" de "caiu no meio". A chave de idempotência dessa operação fica guardada, e repeti-la pelo app usa a mesma chave, então não duplica. Leituras sem resposta são só "sem conexão".
+  - **Nunca outra exceção.** A camada HTTP nunca lança outra coisa além de `ApiErro`: host inválido, resposta que não é JSON e falha de socket viram mensagem na tela. O painel não para por causa de uma resposta estranha.
+  - **Validação de entrada.** Valores aceitam no máximo 2 casas decimais, sem NaN e sem infinito, até R\$ 1 bilhão. O host é aceito sem `http://` e sem porta.
+  - **Transferência.** Pede confirmação antes de enviar. Entre agências, a mensagem avisa que a conta de destino só é conferida pela outra agência; se ela não existir, o valor fica retido (limitação do Sprint 2).
+  - **Versões.** O SDK mínimo declarado é Dart 3.8. Na prática, as dependências pedem Flutter 3.44 ou mais novo (`hive_ce_flutter` 2.5.0). O app foi testado com o Flutter 3.47.9.
 - **D18 — Polling do painel.**
-  - Consulta a cada 3 s, com timeout de 1,5 s por agência.
-  - Começa pela última agência que respondeu.
-  - A próxima consulta só é agendada depois que a atual termina.
-  - Pausa quando o app vai para segundo plano.
+  - A cada 3 s o app consulta as **3 agências ao mesmo tempo** (`GET /bully/lider`), com um prazo de 1,5 s que cancela a requisição.
+  - Vale a resposta com a **maior época** de liderança. Em empate, vale a agência que foi a fonte da última vez e depois as outras: esse é o fallback. Se a agência de antes não responde, a informação vem de outra, sem esperar mais um ciclo.
+  - O custo são 3 GET a cada 3 s, cerca de 1 por segundo, 3 vezes o de um fallback sequencial. Em troca, o painel mostra a visão de cada agência e a divergência na hora (pergunta 8.3-2).
+  - A próxima consulta só é agendada quando a atual termina, e respostas fora de ordem são descartadas.
+  - O polling para quando o app vai para segundo plano, e também ao sair da sessão, porque o controller é descartado.
 - **D19 — Dispositivo oficial.** Emulador Android, com host padrão `10.0.2.2`, que é o localhost do PC visto de dentro do emulador. Uma tela de configuração permite trocar host e OFFSET.
 
 - **D27 — Época de liderança (parte obrigatória, Fase 1).** A época nasceu na Fase 1, como reforço do Bully, e não na funcionalidade adicional. Cada liderança nova recebe uma época maior que todas as que a agência já viu, e isso dá três coisas:

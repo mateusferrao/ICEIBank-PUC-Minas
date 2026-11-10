@@ -249,9 +249,17 @@ O raciocínio:
 - **Mais lento deixaria o painel desatualizado.** Com 30 s, ele mostraria uma líder
   que caiu há meio minuto.
 
-No E2E, o painel trocou da Agência 2 para a 1 em **cerca de 6 s** depois de
-derrubar a líder, sem ninguém tocar na tela. Esse tempo é a eleição no backend
-(até cerca de 3 s) mais o próximo ciclo do app (até 3 s).
+No E2E, o painel trocou sozinho da Agência 2 para a 1, sem ninguém tocar na tela.
+Em quatro execuções, a troca levou **de 2,3 s a 6,2 s** depois de derrubar a líder.
+Esse tempo é a eleição no backend (0,2 s a 3,2 s, medido na Parte B) mais a espera
+até o próximo ciclo do app (até 3 s). O painel também mostra que atualiza sozinho:
+o contador "consulta automática nº N" sobe a cada 3 s.
+
+O custo é de 3 GET a cada 3 s, porque o app consulta as 3 agências ao mesmo tempo
+(D18). Num celular, o custo real de bateria é manter o rádio acordado, e qualquer
+intervalo abaixo de uns 10 s faz isso. Por isso o polling para em segundo plano e
+ao sair da sessão. Uma melhoria possível seria um intervalo adaptativo: perto de
+1 s durante uma eleição ou divergência, e 10 s com a liderança estável.
 
 Três cuidados reduzem o custo:
 - a próxima consulta só é agendada quando a atual termina, então nunca há duas ao
@@ -264,9 +272,9 @@ Três cuidados reduzem o custo:
 O app consulta as 3 agências em cada ciclo e mostra a visão de cada uma, por
 exemplo "Ag0: a líder é a 2 · Ag1: a líder é a 1". Quando elas discordam, aparece
 o selo "divergência", com o aviso "Agências discordam por um instante (eleição em
-curso)". A líder exibida vem de uma única fonte: a agência que respondeu da última
-vez, ou a próxima que responder. Assim o número grande não pula de um lado para o
-outro a cada ciclo.
+curso)". A líder exibida é a da resposta com a **maior época** de liderança, ou seja, a
+eleição mais recente. Em empate, vale a agência que foi a fonte da última vez. Uma
+agência atrasada, que ainda não soube da eleição, não "ganha" de uma que já sabe.
 
 Se a líder informada é justamente a agência que não respondeu, o app avisa "A líder
 2 não responde: aguardando nova eleição".

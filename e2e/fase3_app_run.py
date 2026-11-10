@@ -85,8 +85,8 @@ def main(caminho: str | None) -> int:
             tb = httpx.post(f"{url(1)}/auth/login", json={"usuario": "bruno", "senha": "senha-bruno"}).json()["token"]
             hb = {"Authorization": f"Bearer {tb}"}
             finais[1] = httpx.get(f"{url(1)}/contas/1", headers=hb).json().get("saldo")
-            rel.checar("conciliação no backend: conta 0 = 100+25-20-5 = 100; conta 3 = 20; conta 1 (bruno) = 5",
-                       finais == {0: 100.0, 3: 20.0, 1: 5.0}, str(finais))
+            rel.checar("conciliação no backend: conta 0 = 100+25-20-5+10 (uma vez só) = 110; conta 3 = 20; "
+                       "conta 1 (bruno) = 5", finais == {0: 110.0, 3: 20.0, 1: 5.0}, str(finais))
     finally:
         web.terminate()
     rel.nota(f"Prints da execução em {PRINTS.relative_to(RAIZ)} (Flutter web no Chromium; não são do Android).")

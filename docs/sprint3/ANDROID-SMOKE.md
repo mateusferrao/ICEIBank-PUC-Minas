@@ -1,37 +1,59 @@
-# Checklist do Android (portão da Fase 3)
+# Checklist do Android (portão da Fase 3, e base da Fase 4)
 
 O container de validação da IA não tem emulador Android nem Android SDK (ver
-AMBIENTE.md). Lá o app foi testado como **web**, no Chromium, contra as agências
-reais. Este checklist é para o aluno rodar **no emulador Android**, no Windows, e
-confirmar que o app se comporta igual. Enquanto ele não for feito, os itens
-Android ficam marcados `PENDENTE-ANDROID` no REQUISITOS.md.
+AMBIENTE.md). Lá, o app foi testado como **web** no Chromium, contra as agências
+reais (`docs/sprint3/e2e/fase3-app.md`). Este checklist é para o aluno rodar no
+**emulador Android**, no Windows. Enquanto ele não for feito, os itens Android
+ficam marcados `PENDENTE-ANDROID` no REQUISITOS.md.
 
 ## Preparação
 
-1. Suba o RabbitMQ (CloudAMQP) e as 3 agências, como no Sprint 2.
-2. Abra o emulador e rode, dentro de `app_mobile/`:
+1. Rode `flutter --version` e `flutter doctor`. As dependências pedem **Flutter
+   3.44 ou mais novo**; o app foi testado com o 3.47.9. Se estiver abaixo, rode
+   `flutter upgrade`. Guarde a saída do `flutter doctor` (item G9).
+2. Suba o RabbitMQ (CloudAMQP) e as 3 agências, como no Sprint 2. Para testar o
+   token expirado (item 13), suba-as com `$env:TOKEN_USUARIO_MINUTOS=1`.
+3. Crie a conta do Bruno, que vai receber a transferência entre agências: pelo
+   frontend web ou pelo PowerShell, entre como `bruno` na agência 1 e crie a
+   conta 1.
+4. Abra o emulador e, dentro de `app_mobile/`, rode:
    ```powershell
    flutter pub get
    flutter run
    ```
-3. Se o build falhar, anote a mensagem. Os pontos mais prováveis são o caminho do
+   Se o build falhar, anote a mensagem. Os pontos mais prováveis são o caminho do
    projeto com espaço ou acento, e o JDK (use o 17 ou mais novo).
 
 ## Checklist
 
 | # | O que fazer | Esperado | OK? |
 |---|---|---|---|
+| 0 | Engrenagem: host `10.0.2.2` e o seu OFFSET | Salva; mostra as portas 4000+OFFSET… | |
 | 1 | Abrir o app | Tela de login, sem erro | |
 | 2 | Login `ana` / `errada` | "Usuário ou senha inválidos." em vermelho | |
-| 3 | Login `ana` / `senha-ana` | Tela "Minhas contas"; no topo, "Líder: Ag 2" | |
-| 4 | Nova conta 0, saldo 100 | "Conta 0 criada na agência 0" | |
+| 3 | Login `ana` / `senha-ana` | "Minhas contas"; no topo, "Líder: Ag 2" | |
+| 4 | Nova conta 0, saldo 100; nova conta 3, saldo 0 | "Conta 0 criada na agência 0" | |
 | 5 | Abrir a conta 0, depositar 25 | Saldo R$ 125,00 | |
-| 6 | Sacar 1000 | "Saldo insuficiente." | |
-| 7 | Transferir 5 para a conta 1 (de outro usuário, agência 1) | Mensagem com "RabbitMQ" | |
-| 8 | Aba Liderança | "Agência 2" e as 3 agências dizendo "a líder é a 2" | |
-| 9 | Fechar o terminal da agência 2, sem tocar no app | Em alguns segundos o painel mostra "Agência 1" e a 2 "sem resposta" | |
-| 10 | Subir a agência 2 de novo | O painel volta sozinho para "Agência 2" | |
-| 11 | Engrenagem → host `10.0.2.2` | Salva sem erro | |
+| 6 | Sacar 1000; sacar "abc" | "Saldo insuficiente."; "Valor inválido…" | |
+| 7 | Transferir 20 para a conta 3 (confirmar) | "mesma agência", saldo R$ 105,00 | |
+| 8 | Transferir 5 para a conta 1 (do Bruno) | Mensagem com "RabbitMQ"; no web, a conta 1 do Bruno recebe +5 | |
+| 9 | Transferir 1 para a conta 99 | "Conta de destino não encontrada." | |
+| 10 | Botão voltar do Android na tela da conta | Volta para a lista | |
+| 11 | Aba Liderança | "Agência 2"; as 3 agências dizem "a líder é a 2"; o contador de consultas sobe sozinho | |
+| 12 | Fechar o terminal da agência 2, sem tocar no app | Em poucos segundos, "Agência 1", "Troca: Agência 2 → Agência 1" e a 2 "sem resposta" | |
+| 13 | Esperar 1 minuto (token de 1 min) e depositar 1 | Volta ao login com "Sessão expirada" | |
+| 14 | Sair, entrar como `bruno` | Só a conta 1 dele; nada da Ana | |
+| 15 | Botão Home do Android por 10 s, depois voltar ao app | Com `$env:BULLY_LOG_HEARTBEAT=1`, os GET /bully/lider param e voltam | |
+| 16 | Fechar o app e abrir de novo | Continua logado (sessão guardada) | |
 
-Se algum item falhar, anote o número e a mensagem. Se tudo passar, marque
-`D10` como `[x]` no `docs/sprint3/REQUISITOS.md`.
+## Prints oficiais (evidências)
+
+Deixe um PowerShell com `Get-Date` visível ao lado do emulador. Salve em
+`evidencias/sprint3/`:
+- `app-lider-atual.png`: item 11.
+- `app-failover.png`: a transição do item 12. Tire um print antes de fechar o
+  terminal da agência 2 e outro depois que o painel mostrar a Agência 1. Anote
+  quantos segundos levou (pergunta 8.3-1).
+
+Se algum item falhar, anote o número e a mensagem. Se tudo passar, marque `D10`,
+`EV4` e `EV5` no `docs/sprint3/REQUISITOS.md`.

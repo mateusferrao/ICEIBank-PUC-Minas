@@ -88,17 +88,17 @@ emulador.
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| D1 | Login via JWT, guardando o token para as próximas requisições | 3 | [ ] |
-| D2 | Consulta de saldo | 3 | [ ] |
-| D3 | Depósito e saque por formulário | 3 | [ ] |
-| D4 | Transferência local e entre agências | 3 | [ ] |
-| D5 | Erros da API visíveis (saldo insuficiente, conta não encontrada, 401 por token expirado etc.) | 3 | [ ] |
-| D6 | Painel mostrando a líder atual via `GET /bully/lider` em alguma agência conhecida | 3 | [ ] |
-| D7 | Consulta periódica (poucos segundos), sem a pessoa atualizar manualmente | 3 | [ ] |
-| D8 | Se a agência consultada não responder, tenta outra das 3 antes de desistir | 3 | [ ] |
-| D9 | Tarefa 8.2 passo 4: derrubar a líder com o app aberto → painel atualiza sozinho em alguns segundos | 3 | [ ] |
+| D1 | Login via JWT, guardando o token para as próximas requisições | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D2 | Consulta de saldo | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D3 | Depósito e saque por formulário | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D4 | Transferência local e entre agências | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D5 | Erros da API visíveis (saldo insuficiente, conta não encontrada, 401 por token expirado etc.) | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D6 | Painel mostrando a líder atual via `GET /bully/lider` em alguma agência conhecida | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D7 | Consulta periódica (poucos segundos), sem a pessoa atualizar manualmente | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D8 | Se a agência consultada não responder, tenta outra das 3 antes de desistir | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
+| D9 | Tarefa 8.2 passo 4: derrubar a líder com o app aberto → painel atualiza sozinho em alguns segundos | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
 | D10 | Funciona no emulador Android (portão Android) | 3 | PENDENTE-ANDROID |
-| D11 | Extras do app (decisões): lista de contas do usuário juntando `GET /contas` das 3 agências (D15); criar conta pelo app, só online (D16); roteamento automático por `id % 3` (D10) | 3 | [ ] |
+| D11 | Extras do app (decisões): lista de contas do usuário juntando `GET /contas` das 3 agências (D15); criar conta pelo app, só online (D16); roteamento automático por `id % 3` (D10) | 3 | [x] web (e2e/fase3-app.md) · Android = PENDENTE-ANDROID |
 
 ## E — Sincronização no backend (seção 9)
 
@@ -192,7 +192,7 @@ aluno refazer tudo no Windows e no emulador.
 | CM1 | `feat(bully): implementa mensagens de eleicao e coordenador` | serviço Bully, rotas, integração + EV1 (evidência na Fase 6) | 5.4 | [~] (junto com CM2) |
 | CM2 | `feat(bully): adiciona heartbeat e failover automatico` | heartbeat + EV2. Ressalva: o heartbeat ficou na mesma classe da eleição, então CM1 e CM2 viraram um único commit com as duas mensagens no corpo; separá-los exigiria reescrever o código só para o histórico | 6.3 | [~] |
 | CM3 | `feat(observabilidade): adiciona historico de liderancas` | `historico_lideranca.py` + EV3 (evidência na Fase 6) | 7.2 | [x] (adaa788) |
-| CM4 | `feat(mobile): implementa app Flutter com painel de lideranca` | `app_mobile` + EV4, EV5 | 8.2 | [ ] |
+| CM4 | `feat(mobile): implementa app Flutter com painel de lideranca` | `app_mobile` + EV4, EV5. Ressalva: o commit becbe47 tem só o app; os prints oficiais saem do `demo-sprint3.ps1` na Fase 6 | 8.2 | [~] |
 | CM5 | `feat(offline-first): adiciona endpoint de sincronizacao com deteccao de conflito via vetor` | `agencia/src` + EV6. Ressalva: o commit a09b98f tem só o código; os prints oficiais saem todos do `demo-sprint3.ps1` na Fase 6 e entram num commit de evidências | 9.5 | [~] |
 | CM6 | `feat(mobile): implementa modo offline-first com fila de sincronizacao` | `app_mobile` + EV7, EV8 | 10.2 | [ ] |
 | CM7 | `feat(extra): ...` (commit próprio da funcionalidade adicional) | código + X4 + RESPOSTAS | 2.1 | [ ] |
