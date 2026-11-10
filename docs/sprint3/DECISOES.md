@@ -1,0 +1,117 @@
+# Decisões de projeto do Sprint 3
+
+As decisões foram tomadas pelo aluno a partir de perguntas feitas durante o
+planejamento (2026-11-10). As opções que ele considerou estão resumidas em cada
+item. O plano passou por três revisões independentes (produto, técnica e infra),
+e os achados delas viraram as regras listadas no fim deste arquivo.
+
+Números ausentes: D17 ("eleição sob demanda") foi substituída pela D23, e D20 não
+foi usado.
+
+## Escopo e processo
+
+- **D1 — Seções do roteiro que faltam.** O roteiro recebido não tem cronograma, checklist, critérios de pontuação nem referências. Nada disso é presumido.
+- **D2 — Onde fica a documentação.** Em `docs/sprint3/`:
+  - `ROTEIRO.md`: o roteiro integral.
+  - `REQUISITOS.md`: o checklist.
+  - este arquivo.
+  - `AMBIENTE.md`.
+  - `DEFESA.md`.
+  - `e2e/`.
+- **D3 — RabbitMQ para os testes de ponta a ponta.** Os testes feitos pela IA usam o `rabbitmq-server` local do container (3.12.1). O projeto do aluno continua no CloudAMQP, sem mudança de comportamento para `amqps://` (o `ver_filas.py` só ganhou suporte ao
+RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o proxy bloqueia.
+- **D4 — E2E do app.** O app é compilado para Flutter **web** e dirigido pelo Playwright (Chromium), com o "modo avião" simulado por `setOffline`. O container não tem emulador Android nem Android SDK. Android continua sendo o alvo de entrega.
+
+## Backend
+
+- **D5 — Autenticação do `/sincronizar`.** JWT mais posse, como todas as rotas de conta desde o Sprint 1. O exemplo do roteiro não tem autenticação, mas segui-lo deixaria qualquer pessoa depositar ou sacar em qualquer conta.
+- **D6 — Robustez da sincronização.**
+  - Toda resposta de conta traz o `vetorAtual`.
+  - O app encadeia as pendências usando o vetor devolvido no sucesso anterior.
+  - Cada operação leva uma `Idempotency-Key`, e um reenvio devolve a resposta original.
+  - O problema que isso resolve: com a regra do roteiro, uma segunda pendência levava 409 por causa da primeira, e uma resposta perdida virava um 409 para uma operação que já tinha sido aplicada.
+- **D7 — Autenticação do Bully.**
+  - `POST /bully/eleicao` e `POST /bully/coordenador` exigem um JWT de serviço `tipo=svc`. O token dura 60 s, tem `sub=agencia-N`, é assinado com o mesmo `JWT_SECRET` e é validado com 10 s de tolerância de relógio. É o desenho do token `svc` do Sprint 1, reintroduzido (ele tinha saído no Sprint 2, quando o crédito passou a ir pelo RabbitMQ).
+  - Um token de usuário nessas rotas recebe 401.
+  - `GET /bully/lider` continua público: o app e o heartbeat precisam dele, e os comandos do roteiro só usam essa rota.
+- **D8 — Transferência offline.** Fica fora do escopo, porque o requisito 10.1 só cita depósito e saque. Sem conexão, o app mostra "transferência requer conexão".
+- **D15 — Listar contas.** `GET /contas` em cada agência devolve as contas do dono do token naquela partição, cada uma com o seu vetor. O app consulta as 3 agências e junta os resultados. Se alguma estiver fora do ar, mostra a lista parcial com aviso e usa o cache.
+- **D21 — Vetor comparado no sync: por conta.**
+  - Cada conta guarda o vetor do último evento que a alterou, e o `/sincronizar` compara com esse vetor.
+  - Motivo, que os 3 revisores apontaram: o vetor da agência inteira avança com qualquer evento, seja depósito de outra pessoa, crédito vindo do RabbitMQ ou mensagem de eleição. Com ele, a sincronização daria 409 falso quase sempre, inclusive entre duas contas da mesma pessoa.
+  - A tarefa 9.5 do roteiro (depósito direto na mesma conta, depois 409) continua igual.
+  - A pergunta 9.6-2 é respondida com a explicação da simplificação e uma medição de antes e depois.
+- **D22 — Timeout em operação online.**
+  - O app gera uma `Idempotency-Key` quando a pessoa toca em "confirmar".
+  - `/depositar`, `/sacar` e `/sincronizar` aceitam a chave e compartilham o mesmo registro.
+  - Se a operação cair na fila depois de um timeout, a mesma chave é reaproveitada, então ela é aplicada exatamente uma vez.
+  - A impressão digital guardada com a chave é `(conta, tipo, valorCentavos[, idDestino])`. Ela **não** inclui o `vetorConhecido` nem o endpoint, porque o mesmo depósito pode chegar primeiro pelo `/depositar` e depois pelo `/sincronizar`. A mesma chave com outra operação dá 422.
+  - Motivo: um depósito online que dá timeout pode já ter sido aplicado no servidor. Sem a chave, reenviá-lo pela fila daria dinheiro em dobro.
+
+## App
+
+- **D9 — Armazenamento local: `hive_ce`.**
+  - Precisa funcionar em Android e na web, por causa do E2E.
+  - Dados do pub.dev em 2026-11-10:
+    - `hive_ce` 2.23.3: ativo, todas as plataformas.
+    - `hive` original: sem publicação desde 2022-06-30.
+    - `sqflite`: não suporta web.
+    - `drift`: suporta, mas na web exige sqlite3.wasm e um worker.
+    - `shared_preferences`: não é um banco de dados.
+- **D10 — Roteamento.** O app escolhe a agência sozinho por `id % 3`. O login tenta as 3, porque o `JWT_SECRET` é o mesmo.
+- **D11 — Gerenciamento de estado.** `provider` mais `ChangeNotifier`, no papel de Model (repositórios), View (widgets) e Controller (notifiers).
+- **D12 — 409 no app.**
+  - A pendência vai para "em conflito", com aviso visível.
+  - O cache passa a mostrar o estado real.
+  - A pessoa escolhe **Reaplicar** (com o vetor novo e uma chave nova) ou **Descartar**.
+  - Nada é aplicado sem consentimento.
+- **D13 — O que é "offline".**
+  - Sem rede **ou** agência responsável inacessível (erro de rede ou timeout).
+  - Sincroniza quando a rede volta (`connectivity_plus`) e com um retry periódico enquanto houver pendências.
+  - Respostas HTTP de erro nunca vão para a fila.
+- **D14 — Sessão.**
+  - Token e usuário ficam guardados, então o app abre offline com o cache.
+  - Um 401 na sincronização mantém a fila e pede login. Depois do login, a sincronização continua sozinha.
+  - Cache e fila são separados por usuário.
+- **D16 — Criar conta pelo app.** Sim, só online, nunca vai para a fila.
+- **D18 — Polling do painel.**
+  - Consulta a cada 3 s, com timeout de 1,5 s por agência.
+  - Começa pela última agência que respondeu.
+  - A próxima consulta só é agendada depois que a atual termina.
+  - Pausa quando o app vai para segundo plano.
+- **D19 — Dispositivo oficial.** Emulador Android, com host padrão `10.0.2.2`, que é o localhost do PC visto de dentro do emulador. Uma tela de configuração permite trocar host e OFFSET.
+
+## Funcionalidade adicional e entrega
+
+- **D23 — Funcionalidade adicional: renúncia da líder.** Substitui a "eleição sob demanda", que foi descartada porque com tudo no ar reelegia sempre a mesma líder.
+  - `POST /bully/renunciar` (JWT de usuário) faz a líder recusar a liderança por N segundos. A agência 1 assume de forma visível, e a 2 retoma quando o prazo acaba.
+  - É uma **extensão deliberada** do Bully, com duas exceções escritas e testadas:
+    - durante o prazo, a agência que renunciou **não responde** a ELEICAO e não se candidata;
+    - quem renunciou aceita um COORDENADOR de ID menor, desde que a época seja maior.
+
+    Fora da renúncia, vale a regra do roteiro: vence a maior ID ativa.
+  - Inclui:
+    - **época** (term) de liderança, carregada no COORDENADOR, igual nas 3 agências e restaurada do log
+    - cooldown com resposta 429
+    - evento `LIDER_RENUNCIOU`
+    - botão no app
+    - entrada no histórico
+- **D25 — Transferência no `/sincronizar`.** A seção 9.3 diz que "estender a mesma lógica para transferências fica por sua conta", o que pode ser lido como "é sua tarefa". Por isso o **backend** aceita `tipo=TRANSFERENCIA` (com `idDestino`), compara o vetor da **conta de origem** e reaproveita a lógica de débito e publicação do `/transferencias`. O **app** mantém a D8: transferência sem conexão mostra "requer conexão", porque o 10.1 só exige depósito e saque offline.
+- **D26 — Quem pode pedir a renúncia.** Só o usuário de demonstração `operador` (senha `senha-operador`), com o claim `papel=operador` no token. Qualquer outro usuário recebe 403 e, sem token, 401. O app mostra o botão só para esse usuário. Assim a funcionalidade adicional não contradiz a proteção das rotas do Bully (D7, pergunta 5.5-3).
+- **D24 — Evidências e vídeo.**
+  - **Prints:** são reais, gerados no container a partir do sistema real, com `Get-Date` real no `pwsh`, fuso `America/Sao_Paulo` e captura da tela inteira do Xvfb. Cada print é rotulado com a plataforma.
+  - **O que não é feito:** nenhuma montagem que imite Android ou Windows.
+  - **Script de demonstração:** o `demo-sprint3.ps1 -CapturarPrints` roda no Windows, para o aluno substituir os prints pelos do emulador.
+  - **Vídeo:** uma gravação real e contínua, com legendas, em mp4 de até 25 MB versionado. O roteiro de falas fica pronto para o aluno narrar.
+
+## Regras técnicas que vieram da revisão independente do plano
+
+1. **Heartbeat sem efeito no relógio.** Um heartbeat bem-sucedido não registra evento nem avança o vetor.
+2. **Eleição inicial depois do socket.** O uvicorn roda o lifespan antes de abrir o socket. Por isso a eleição inicial é agendada com um pequeno atraso.
+3. **Espera pelo coordenador.** Quem recebeu OK espera o COORDENADOR por `T_COORD`; se ele não chegar, elege de novo.
+4. **Visão dividida.** Um COORDENADOR de ID menor que o meu é rejeitado. O heartbeat confere que a líder ainda se diz líder.
+5. **Bully desligado nos testes antigos.** O Bully é opt-in em `criar_app`. Os testes antigos continuam sem Bully e sem HTTP real.
+6. **Ordem das checagens no sync.** 404 → 403 → chave → validação → comparação → aplicação, sem `await` entre comparar e aplicar. Mesma chave com outra operação (impressão digital da D22) dá 422. Só respostas de sucesso ficam guardadas.
+7. **Erro 500 com CORS.** Um erro 500 passa a sair com cabeçalho CORS. Sem isso, na web ele parece queda de rede.
+8. **Simulação de agência inacessível.** Nos cenários offline, a agência inacessível é simulada sem reiniciar o processo (bloqueio de rede ou `kill -STOP`), porque as contas ficam só em memória e se perdem num reinício.
+9. **Sincronização no app.** Roda uma de cada vez, pausa as pendências da conta depois de um conflito ou erro, e calcula o saldo provisório em centavos.
