@@ -7,19 +7,22 @@ __pycache__/
 *.so
 
 # Distribution / packaging
+# (Sprint 3) padrões de pasta ancorados na raiz com '/', para não ignorar pastas
+# de mesmo nome dentro do app Flutter (ex.: app_mobile/lib/env, lib/models/build).
 .Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
+/build/
+/develop-eggs/
+/dist/
+/downloads/
+/eggs/
 .eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
+# ancorados na raiz: sem a barra, 'lib/' ignoraria app_mobile/lib (codigo do app Flutter)
+/lib/
+/lib64/
+/parts/
+/sdist/
+/var/
+/wheels/
 share/python-wheels/
 *.egg-info/
 .installed.cfg
@@ -37,7 +40,7 @@ pip-log.txt
 pip-delete-this-directory.txt
 
 # Unit test / coverage reports
-htmlcov/
+/htmlcov/
 .tox/
 .nox/
 .coverage
@@ -49,7 +52,7 @@ coverage.xml
 *.py.cover
 .hypothesis/
 .pytest_cache/
-cover/
+/cover/
 
 # Translations
 *.mo
@@ -62,7 +65,7 @@ db.sqlite3
 db.sqlite3-journal
 
 # Flask stuff:
-instance/
+/instance/
 .webassets-cache
 
 # Scrapy stuff:
@@ -73,7 +76,7 @@ docs/_build/
 
 # PyBuilder
 .pybuilder/
-target/
+/target/
 
 # Jupyter Notebook
 .ipynb_checkpoints
@@ -151,11 +154,11 @@ activemq-data/
 .env
 .envrc
 .venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
+/env/
+/venv/
+/ENV/
+/env.bak/
+/venv.bak/
 
 # Spyder project settings
 .spyderproject
@@ -218,6 +221,13 @@ __marimo__/
 .streamlit/secrets.toml
 
 # ICEIBank - runtime e ambiente
-agencia/data/*.jsonl
+agencia/data/
+agencia/build/
 agencia/.venv/
 .venv/
+
+# ICEIBank - Sprint 3 (testes de ponta a ponta e app)
+node_modules/
+test-results/
+playwright-report/
+*.webm
