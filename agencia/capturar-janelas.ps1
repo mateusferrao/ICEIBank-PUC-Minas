@@ -1,5 +1,6 @@
-# Funcoes de apoio do demo-sprint2.ps1 para organizar as janelas e capturar prints.
-# Nao precisa rodar este arquivo diretamente: o demo-sprint2.ps1 carrega ele.
+# Funcoes de apoio do demo-sprint2.ps1 e do demo-sprint3.ps1 (Windows) para organizar
+# as janelas e capturar prints. Nao precisa rodar este arquivo diretamente: os demos
+# carregam ele. O demo-sprint3 troca $TituloDemo e $PastaEvidencias antes de capturar.
 #
 # - Fechar-Janela: fecha a janela de terminal que sobrou depois de derrubar uma agencia.
 # - Capturar-Print: organiza as janelas (demo + agencias) e salva um PNG so da area
@@ -81,8 +82,9 @@ function Fechar-Janela($titulo) {
 # modo "tela-cheia": so a janela do demo, ocupando toda a area de trabalho.
 function Capturar-Print($arquivo, $modo) {
   $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-  $demo = [Janelas]::Achar("Demo Sprint 2")
-  if ($demo -eq [IntPtr]::Zero) { throw "Janela 'Demo Sprint 2' nao encontrada." }
+  $titulo = if ($script:TituloDemo) { $script:TituloDemo } else { "Demo Sprint 2" }
+  $demo = [Janelas]::Achar($titulo)
+  if ($demo -eq [IntPtr]::Zero) { throw "Janela '$titulo' nao encontrada." }
   $envolvidas = @($demo)
 
   if ($modo -eq "lado-a-lado") {
@@ -104,7 +106,7 @@ function Capturar-Print($arquivo, $modo) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($area.X, $area.Y, 0, 0, $bmp.Size)
   $g.Dispose()
-  $pasta = Join-Path $PSScriptRoot "..\evidencias\sprint2"
+  $pasta = if ($script:PastaEvidencias) { $script:PastaEvidencias } else { Join-Path $PSScriptRoot "..\evidencias\sprint2" }
   New-Item -ItemType Directory -Force -Path $pasta | Out-Null
   $caminho = Join-Path (Resolve-Path $pasta) "$arquivo.png"
   $bmp.Save($caminho, [System.Drawing.Imaging.ImageFormat]::Png)

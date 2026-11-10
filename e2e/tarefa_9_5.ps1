@@ -6,12 +6,14 @@
 #
 # Diferenca em relacao aos comandos do roteiro: as rotas de conta exigem JWT desde
 # o Sprint 1 (decisao D5), por isso primeiro vem o login e o cabecalho Authorization.
+param([int]$Porta = 4000)   # 4000 + OFFSET (a agencia 0)
 if ($PSStyle) { $PSStyle.OutputRendering = "PlainText" }   # so existe no PowerShell 7
 $ErrorActionPreference = "Stop"
-$base = "http://localhost:4000"
+$base = "http://localhost:$Porta"
 function Mostrar($cmd) { Write-Host ""; Write-Host "PS> $cmd" -ForegroundColor Cyan }
 
-Get-Date
+Write-Host "PS> Get-Date" -ForegroundColor Cyan
+Get-Date | Out-String | Write-Host   # Get-Date sozinho pode nao aparecer no pwsh nao interativo
 
 Mostrar "`$login = Invoke-RestMethod -Uri `"$base/auth/login`" -Method Post -ContentType `"application/json`" -Body '{`"usuario`":`"ana`",`"senha`":`"senha-ana`"}'"
 $login = Invoke-RestMethod -Uri "$base/auth/login" -Method Post -ContentType "application/json" -Body '{"usuario":"ana","senha":"senha-ana"}'

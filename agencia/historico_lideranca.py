@@ -95,14 +95,16 @@ def _linha_de_lideres(eventos: list[dict]) -> list[str]:
     for e in eventos:
         if e["tipo"] == "LIDER_RENUNCIOU":
             d = e["detalhes"]
-            marcos.append((e["horaParede"][:19],
+            # Hora completa (a renúncia tem um instante exato, ao contrário das quedas,
+            # que são agrupadas pelo segundo em que as agências perceberam).
+            marcos.append((e["horaParede"],
                            f"  {_hora(e['horaParede'])}  renúncia: Agência {d['idAgencia']} deixou a liderança da "
                            f"época {d['epoca']} (pedido de {d.get('operador', '?')}, recusa por "
                            f"{d.get('recusaSegundos', '?')} s)"))
     marcos.sort()
     linhas, anterior, k = [], None, 0
     for item in lideres:
-        while k < len(marcos) and marcos[k][0] <= item["horaParede"][:19]:
+        while k < len(marcos) and marcos[k][0] <= item["horaParede"]:
             linhas.append(marcos[k][1])
             k += 1
         reeleita = " (reeleita)" if anterior == item["idAgencia"] else ""

@@ -88,3 +88,15 @@ def test_renuncia_aparece_na_linha_do_tempo_e_encerra_a_tempestade(tmp_path):
         "Agência 2 é a líder, época 3",
     ]
     assert [e["tipo"] for e in hl.tempestade_da_subida(eventos)] == ["TORNOU_LIDER"]
+
+
+def test_renuncia_no_mesmo_segundo_da_lideranca_fica_depois_dela(tmp_path):
+    _escrever(tmp_path, 2, [
+        ("TORNOU_LIDER", [0, 0, 1], "2026-11-10T10:00:04.414+00:00", {"idAgencia": 2, "epoca": 5}),
+        ("LIDER_RENUNCIOU", [0, 0, 2], "2026-11-10T10:00:04.654+00:00",
+         {"idAgencia": 2, "epoca": 5, "recusaSegundos": 15, "operador": "operador"}),
+    ])
+    _escrever(tmp_path, 1, [("TORNOU_LIDER", [0, 1, 2], "2026-11-10T10:00:05.467+00:00", {"idAgencia": 1, "epoca": 6})])
+    linhas = [l.split("  ", 2)[-1] for l in hl._linha_de_lideres(hl.eventos_de_eleicao(str(tmp_path)))]
+    assert linhas[0].startswith("Agência 2 é a líder") and linhas[1].startswith("renúncia") and linhas[2].startswith("Agência 1")
+
