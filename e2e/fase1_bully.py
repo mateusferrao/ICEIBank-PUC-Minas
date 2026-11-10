@@ -54,7 +54,7 @@ def pwsh(script: str) -> str:
 
 def pwsh_lider(ids) -> tuple[dict, str]:
     """Os comandos da tarefa 5.4, no PowerShell real. Devolve (dados, saída da tela)."""
-    tela = pwsh("Get-Date; " + "; ".join(
+    tela = pwsh("$PSStyle.OutputRendering = 'PlainText'; Get-Date; " + "; ".join(
         f'Invoke-RestMethod -Uri "http://localhost:{4000 + i}/bully/lider" -Method Get | Format-Table' for i in ids))
     dados = json.loads(pwsh("@{" + "; ".join(
         f'a{i}=(Invoke-RestMethod -Uri "http://localhost:{4000 + i}/bully/lider" -Method Get)' for i in ids)
