@@ -29,7 +29,10 @@ const Api = {
     }
 
     if (!resposta.ok) {
-      const erro = new Error((dados && dados.detail) || `Erro ${resposta.status}`);
+      // `detail` é texto na maioria dos erros, mas no 422 (validação) é uma lista;
+      // aí a API manda também um resumo em `mensagem` (Sprint 3).
+      const texto = dados && (typeof dados.detail === "string" ? dados.detail : dados.mensagem);
+      const erro = new Error(texto || `Erro ${resposta.status}`);
       erro.status = resposta.status;
       erro.dados = dados;
       throw erro;
