@@ -17,7 +17,7 @@ Logo, **não são do Windows nem do emulador Android**:
 
 O roteiro (seção 4) pede o app num emulador Android ou num celular. Por isso, os prints
 `app-*.png` e `funcionalidade-adicional.png` precisam ser refeitos no emulador, com o
-checklist de `docs/sprint3/ANDROID-SMOKE.md` (itens 11, 12, 17 e 18). Os de terminal
+checklist de `docs/sprint3/ANDROID-SMOKE.md` (itens 11, 12, 17, 18 e 23). Os de terminal
 podem ser refeitos no Windows com `agencia\demo-sprint3.ps1`, que para em cada print.
 
 ## Como foram gerados
@@ -40,7 +40,7 @@ Ele grava o vídeo (`video-sprint3.mp4`, veja `VIDEO.md`) e, na mesma sessão:
 | Arquivo | Roteiro | O que mostra |
 |---|---|---|
 | `eleicao-inicial.png` | 4.2, 5.4 | As 3 agências sobem e convergem para a líder 2 (o `Invoke-RestMethod .../bully/lider` nas 3, época igual) e os logs de eleição nas janelas da direita |
-| `failover.png` | 4.2, 6.3 | A agência 2 é derrubada. Cerca de 1 s depois, a 0 e a 1 dizem que a líder é a 1, e a 2 está "sem resposta". Os logs mostram `LIDER_NAO_RESPONDEU`, a eleição e `TORNOU_LIDER` |
+| `failover.png` | 4.2, 6.3 | A agência 2 é derrubada. Em menos de 1 s (o tempo aparece no print), a 0 e a 1 dizem que a líder é a 1, e a 2 está "sem resposta". Os logs mostram `LIDER_NAO_RESPONDEU`, a eleição e `TORNOU_LIDER` |
 | `historico-lideranca.png` | 4.2, 7.2 | A saída do `historico_lideranca.py`: os eventos em ordem, a linha do tempo de líderes (com a queda e a renúncia) e o resumo |
 | `conflito-sincronizacao.png` | 4.2, 9.5 | Os comandos da tarefa 9.5 no PowerShell: conta 30, depósito direto, `/sincronizar` com o vetor antigo → **HTTP 409** com `relacao ANTES`, `vetorConhecido` × `vetorAtual` e o `contaAtual`; depois, a nova sincronização com o vetor atual dá certo |
 | `app-lider-atual.png` | 4.2, 8.2 | O painel de liderança do app: Agência 2, época, fonte e a visão de cada agência. O terminal confirma o mesmo pelo `/bully/lider` |

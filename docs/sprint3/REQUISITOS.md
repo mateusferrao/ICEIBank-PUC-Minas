@@ -4,7 +4,7 @@ Este arquivo é a lista de controle da entrega. Cada item tem um ID, a fonte no
 roteiro (`ROTEIRO.md`, seção), a fase do plano em que é feito e onde fica a prova.
 
 As decisões de projeto que mudam ou detalham o roteiro estão em `DECISOES.md`
-(D1 a D26; D17 e D20 não existem: a D17, "eleição sob demanda", foi trocada pela
+(D1 a D33; D17 e D20 não existem: a D17, "eleição sob demanda", foi trocada pela
 D23, e o número D20 não foi usado). Todo desvio em relação ao roteiro aparece aqui
 com a decisão que o justifica.
 
@@ -39,7 +39,7 @@ emulador.
 | G7 | Commits pequenos e incrementais **ao longo das 3 semanas**, com as mensagens sugeridas em cada parte. Risco: commits feitos pela IA concentrados em poucos dias; o histórico do Sprint 2 já caiu todo em 05/10/2026, e o Sprint 1 avaliava "histórico incremental ao longo do sprint". Mitigação: commits pequenos por parte e push ao fim de cada fase; os ajustes do aluno no Android e os prints oficiais ficam como commits dele | 4.4 | todas | [~] commits pequenos, por fase, com as mensagens do roteiro; mas todos num só dia (10/11/2026), não ao longo de 3 semanas: risco a declarar |
 | G8 | Uso de IA **declarado** na entrega, e o aluno capaz de explicar e defender cada trecho (`docs/sprint3/DEFESA.md`) | cabeçalho | 6 | [~] declarado no RESPOSTAS.md; a parte "o aluno sabe explicar" depende do aluno (DEFESA.md) |
 | G9 | Ambiente de referência do aluno: Windows + PowerShell, `flutter doctor` sem erros críticos, emulador Android ou dispositivo físico | 4 | 6 | PENDENTE-ANDROID |
-| G10 | Regressão: tudo dos Sprints 1 e 2 segue funcionando (JWT, posse, partição, mensageria, DLQ, idempotência, `mesclar_logs.py`, frontend). Verificado a cada fase; o `demo-sprint2.ps1` sobe as agências com `BULLY=0` | — | todas | [~] Fases 0, 1 e 2 ok |
+| G10 | Regressão: tudo dos Sprints 1 e 2 segue funcionando (JWT, posse, partição, mensageria, DLQ, idempotência, `mesclar_logs.py`, frontend). Verificado a cada fase; o `demo-sprint2.ps1` sobe as agências com `BULLY=0` | — | todas | [x] regressão com o código final: `e2e/fase5-regressao-s1-s2.md` 38/38, `fase5-regressao-frontend-web.md` 16/16, `fase5-regressao-sync.md` 19/19 |
 
 ## NG — O que o sprint deliberadamente NÃO resolve (não implementar)
 
@@ -49,6 +49,8 @@ emulador.
 | NG2 | O conflito offline é **detectado**, não resolvido automaticamente; quem decide é o app ou a pessoa usuária | 2 |
 
 ## A — Bully: eleição e coordenador (seção 5)
+
+Provas: `agencia/tests/test_bully.py` (23 testes) e `docs/sprint3/e2e/fase1-bully.md` (#1 a #16).
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
@@ -66,6 +68,8 @@ emulador.
 
 ## B — Heartbeat e failover (seção 6)
 
+Provas: `agencia/tests/test_bully.py` (heartbeat, failover, AC-HB) e `docs/sprint3/e2e/fase1-bully.md`.
+
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
 | B1 | `verificar_lider`: sem líder → elege; sou a líder → nada; senão `GET {lider}/bully/lider` com timeout; falha → `LIDER_NAO_RESPONDEU {liderAtual, agencia}` (mais `erro`, o tipo da falha), esquece a líder e elege | 1 | [x] |
@@ -77,6 +81,8 @@ emulador.
 | B5 | (Critério de aceite da revisão) heartbeat bem-sucedido não registra evento nem avança o vetor | 1 | [x] |
 
 ## C — Histórico de lideranças (seção 7)
+
+Provas: `agencia/tests/test_historico_lideranca.py` e `evidencias/sprint3/historico-lideranca.png`.
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
@@ -154,12 +160,12 @@ aluno refazer tudo no Windows e no emulador.
 
 | ID | Arquivo | Seção | Fase | Passo do demo | Plataforma do print gerado aqui | Status |
 |---|---|---|---|---|---|---|
-| EV1 | `eleicao-inicial.png` | 5.4 | 1 | subir as 3 + `/bully/lider` nas 3 | Linux / pwsh | [x] `evidencias/sprint3/eleicao-inicial.png` (Linux, pwsh 7, Get-Date pt-BR); no Windows: `demo-sprint3.ps1` |
-| EV2 | `failover.png` | 6.3 | 1 | derrubar a líder + consultar as 2 | Linux / pwsh | [x] `evidencias/sprint3/failover.png` (Linux, pwsh 7) |
-| EV3 | `historico-lideranca.png` | 7.2 | 1 | `historico_lideranca.py` | Linux / pwsh | [x] `evidencias/sprint3/historico-lideranca.png` (Linux, pwsh 7) |
+| EV1 | `eleicao-inicial.png` | 5.4 | 1 | subir as 3 + `/bully/lider` nas 3 | Linux / pwsh | [~] `evidencias/sprint3/eleicao-inicial.png` (Linux, pwsh 7, Get-Date pt-BR); no Windows: `demo-sprint3.ps1`; o roteiro usa Windows: refazer com `demo-sprint3.ps1` |
+| EV2 | `failover.png` | 6.3 | 1 | derrubar a líder + consultar as 2 | Linux / pwsh | [~] `evidencias/sprint3/failover.png` (Linux, pwsh 7); o roteiro usa Windows: refazer com `demo-sprint3.ps1` |
+| EV3 | `historico-lideranca.png` | 7.2 | 1 | `historico_lideranca.py` | Linux / pwsh | [~] `evidencias/sprint3/historico-lideranca.png` (Linux, pwsh 7); o roteiro usa Windows: refazer com `demo-sprint3.ps1` |
 | EV4 | `app-lider-atual.png` | 8.2 | 3 | app aberto, painel na líder 2 | Flutter web (Chromium) + terminal | [~] `evidencias/sprint3/app-lider-atual.png` (Flutter web + terminal com Get-Date) · versão Android = PENDENTE-ANDROID |
 | EV5 | `app-failover.png` | 8.2 | 3 | derrubar a líder com o app aberto | Flutter web + terminal | [~] `evidencias/sprint3/app-failover.png` (Flutter web + terminal) · versão Android = PENDENTE-ANDROID |
-| EV6 | `conflito-sincronizacao.png` | 9.5 | 2 | sync com vetor antigo → 409 | Linux / pwsh | [x] `evidencias/sprint3/conflito-sincronizacao.png` (Linux, pwsh 7) |
+| EV6 | `conflito-sincronizacao.png` | 9.5 | 2 | sync com vetor antigo → 409 | Linux / pwsh | [~] `evidencias/sprint3/conflito-sincronizacao.png` (Linux, pwsh 7); o roteiro usa Windows: refazer com `demo-sprint3.ps1` |
 | EV7 | `app-offline.png` | 10.2 | 4 | "modo avião" + depósito pendente | Flutter web offline (Chromium) | [~] `evidencias/sprint3/app-offline.png` (rede do navegador desligada + terminal) · modo avião real = PENDENTE-ANDROID |
 | EV8 | `app-sincronizacao.png` | 10.2 | 4 | reconectar → sincroniza sozinho | Flutter web + terminal | [~] `evidencias/sprint3/app-sincronizacao.png` (Flutter web + terminal) · versão Android = PENDENTE-ANDROID |
 | EV9 | `funcionalidade-adicional.png` | 2.1 | 5 | renúncia da líder | Flutter web + pwsh | [~] `evidencias/sprint3/funcionalidade-adicional.png` (app) e `-terminal.png` (pwsh) · versão Android = PENDENTE-ANDROID |

@@ -188,7 +188,7 @@ def main(caminho: str | None) -> int:
             linha = "\n".join(l for l in hist.splitlines() if "renúncia" in l or "é a líder" in l or "Total" in l)
             rel.anexar("historico_lideranca.py (linha do tempo e resumo)", linha)
             rel.checar("historico_lideranca.py mostra as três renúncias da Agência 2 (pwsh, app e a do reinício) na linha do tempo",
-                       hist.count("renúncia: Agência 2 deixou a liderança") == 3 and "3 renúncia(s)" in hist, linha[-400:])
+                       hist.count("renúncia: Agência 2 deixou a liderança") == 3 and "3 renúncias" in hist, linha[-400:])
     except Exception:
         rel.checar("roteiro executou até o fim", False, traceback.format_exc())
     finally:

@@ -78,6 +78,10 @@ def tempestade_da_subida(eventos: list[dict]) -> list[dict]:
     return eventos[:fim]
 
 
+def _qtd(n: int, um: str, varios: str) -> str:
+    return f"{n} {um if n == 1 else varios}"
+
+
 def _hora(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(_FUSO).strftime("%H:%M:%S.%f")[:-3]
 
@@ -145,8 +149,8 @@ def main() -> None:
               f"{msgs_subida} mensagens HTTP (ELEICAO/COORDENADOR), {duracao:.2f} s do primeiro ao último evento")
     print(f"Total: {sum(1 for e in eventos if e['tipo'] == 'ELEICAO_INICIADA')} eleições iniciadas, "
           f"{len(lideres)} TORNOU_LIDER, {trocas_de_lideranca(lideres)} troca(s) de agência líder, "
-          f"{sum(1 for e in eventos if e['tipo'] == 'LIDER_NAO_RESPONDEU')} quedas detectadas pelo heartbeat, "
-          f"{sum(1 for e in eventos if e['tipo'] == 'LIDER_RENUNCIOU')} renúncia(s)")
+          f"{_qtd(sum(1 for e in eventos if e['tipo'] == 'LIDER_NAO_RESPONDEU'), 'queda detectada', 'quedas detectadas')} "
+          f"pelo heartbeat, {_qtd(sum(1 for e in eventos if e['tipo'] == 'LIDER_RENUNCIOU'), 'renúncia', 'renúncias')}")
     if lideres:
         print(f"Líder mais recente: Agência {lideres[-1]['idAgencia']} (época {lideres[-1]['epoca']})")
 

@@ -1,51 +1,51 @@
 # E2E da Fase 5: renúncia da líder (funcionalidade adicional)
 
-Execução real em 10/11/2026 15:05:45 até 15:08:16 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
+Execução real em 10/11/2026 15:36:16 até 15:38:48 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
 
 **Resultado: 33/33 verificações OK.**
 
 | # | Verificação | Resultado | Detalhe |
 |---|---|---|---|
-| 1 | POST /bully/renunciar (operador) na líder 2 → 200 e a 2 passa a recusar a liderança | OK | 15 s a Agência 2 volta a ser candidata. recusaSegundos         : 15 candidatas             : {0, 1} idAgencia              : 2 liderAtual             :  epoca                  : 3 emEleicao              : False recusandoLideranca     : True recusaRestanteSegundos : 15 prazoRenunciaSegundos  : 15     |
-| 2 | a Agência 1 assume nas 3 agências em 1.3 s (pelo heartbeat de 3 s) | OK | [{"idAgencia": 0, "liderAtual": 1, "epoca": 4, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 1, "liderAtual": 1, "epoca": 4, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 2, "liderAtual": 1, "epoca": 4, "emEleicao": false, "recusandoLideranca": true, "recusaRestanteSegundos": 13.6, "prazoRenunciaSegundos": 15.0}] |
-| 3 | época sobe para 4, igual nas 3 | OK |  |
-| 4 | a Agência 2 continua no ar, aceitou a 1 (ID menor) e mostra o tempo que falta | OK | {"idAgencia": 2, "liderAtual": 1, "epoca": 4, "emEleicao": false, "recusandoLideranca": true, "recusaRestanteSegundos": 13.3, "prazoRenunciaSegundos": 15.0} |
-| 5 | durante a renúncia, criar conta e depositar funcionam normalmente (a líder não coordena o banco) | OK | 201 200 {"id":0,"nomeAluno":"Ana","saldo":105.0,"vetorAtual":[12,10,3],"dono":"ana"} |
-| 6 | no fim do prazo a Agência 2 retoma sozinha (15.1 s depois do pedido), época 5 nas 3 | OK | [{"idAgencia": 0, "liderAtual": 2, "epoca": 5, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 1, "liderAtual": 2, "epoca": 5, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 2, "liderAtual": 2, "epoca": 5, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}] |
+| 1 | POST /bully/renunciar (operador) na líder 2 → 200 e a 2 passa a recusar a liderança | OK | 15 s a Agência 2 volta a ser candidata. recusaSegundos         : 15 candidatas             : {0, 1} idAgencia              : 2 liderAtual             :  epoca                  : 2 emEleicao              : False recusandoLideranca     : True recusaRestanteSegundos : 15 prazoRenunciaSegundos  : 15     |
+| 2 | a Agência 1 assume nas 3 agências em 1.2 s (pelo heartbeat de 3 s) | OK | [{"idAgencia": 0, "liderAtual": 1, "epoca": 3, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 1, "liderAtual": 1, "epoca": 3, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 2, "liderAtual": 1, "epoca": 3, "emEleicao": false, "recusandoLideranca": true, "recusaRestanteSegundos": 13.7, "prazoRenunciaSegundos": 15.0}] |
+| 3 | época sobe para 3, igual nas 3 | OK |  |
+| 4 | a Agência 2 continua no ar, aceitou a 1 (ID menor) e mostra o tempo que falta | OK | {"idAgencia": 2, "liderAtual": 1, "epoca": 3, "emEleicao": false, "recusandoLideranca": true, "recusaRestanteSegundos": 13.5, "prazoRenunciaSegundos": 15.0} |
+| 5 | durante a renúncia, criar conta e depositar funcionam normalmente (a líder não coordena o banco) | OK | 201 200 {"id":0,"nomeAluno":"Ana","saldo":105.0,"vetorAtual":[10,11,3],"dono":"ana"} |
+| 6 | no fim do prazo a Agência 2 retoma sozinha (15.3 s depois do pedido), época 4 nas 3 | OK | [{"idAgencia": 0, "liderAtual": 2, "epoca": 4, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 1, "liderAtual": 2, "epoca": 4, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 2, "liderAtual": 2, "epoca": 4, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}] |
 | 7 | sem token → 401 | OK | {"detail":"Token ausente."} |
 | 8 | cliente (ana) → 403 "Só um operador pode pedir a renúncia da líder." | OK | HTTP 403 Só um operador pode pedir a renúncia da líder.  |
-| 9 | operador na Agência 0 (não é a líder) → 409 dizendo quem é a líder | OK | {"detail":"A agência 0 não é a líder agora (líder: 2). Peça a renúncia à agência líder.","idAgencia":0,"liderAtual":2,"epoca":5,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegundos":15.0} |
-| 10 | operador na 2 logo depois de ela retomar → 429 com Retry-After (cooldown) | OK | 429 {"detail":"A agência 2 renunciou há pouco. Tente de novo em 29 s.","idAgencia":2,"liderAtual":2,"epoca":5,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegundos":15.0} Retry-After=29 |
+| 9 | operador na Agência 0 (não é a líder) → 409 dizendo quem é a líder | OK | {"detail":"A agência 0 não é a líder agora (líder: 2). Peça a renúncia à agência líder.","idAgencia":0,"liderAtual":2,"epoca":4,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegundos":15.0} |
+| 10 | operador na 2 logo depois de ela retomar → 429 com Retry-After (cooldown) | OK | 429 {"detail":"A agência 2 renunciou há pouco. Tente de novo em 29 s.","idAgencia":2,"liderAtual":2,"epoca":4,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegundos":15.0} Retry-After=29 |
 | 11 | o 429 não mexeu na liderança | OK |  |
 | 12 | App: a ana (cliente) não vê o botão de renúncia | OK |  |
 | 13 | App: operador: o painel mostra a Agência 2 e o botão "Pedir renúncia da Agência 2" | OK | Pedir renúncia da Agência 2 |
 | 14 | App: o diálogo diz o prazo real da renúncia (15 s) e que o banco não para | OK |  |
-| 15 | App: a agência 2 aceita: mensagem de renúncia na tela | OK | Pedido aceito às 15:06:43. A Agência 2 renunciou à liderança da época 5. As outras elegem a nova líder pelo heartbeat; em 15 s a Agência 2 volta a ser candidata. |
-| 16 | App: o painel troca sozinho para a Agência 1 (em 3,1 s) | OK | Agência 1 |
-| 17 | App: época de liderança sobe para 6 | OK | Época de liderança 6 |
-| 18 | App: a visão da Agência 2 diz que ela renunciou e por quanto tempo recusa | OK | Agência 2 diz que a líder é a 1 (época 6) · renunciou: recusa a liderança por mais 12 s |
+| 15 | App: a agência 2 aceita: mensagem de renúncia na tela | OK | Pedido aceito às 15:37:14. A Agência 2 renunciou à liderança da época 4. As outras elegem a nova líder pelo heartbeat; em 15 s a Agência 2 volta a ser candidata. |
+| 16 | App: o painel troca sozinho para a Agência 1 (em 3,2 s) | OK | Agência 1 |
+| 17 | App: época de liderança sobe para 5 | OK | Época de liderança 5 |
+| 18 | App: a visão da Agência 2 diz que ela renunciou e por quanto tempo recusa | OK | Agência 2 diz que a líder é a 1 (época 5) · renunciou: recusa a liderança por mais 12 s |
 | 19 | App: o status explica: a Agência 2 renunciou e volta a ser candidata | OK | Liderança estável (Agência 2 em renúncia por mais 12 s). |
-| 20 | App: a troca aparece: "da Agência 2 para a Agência 1" | OK | Troca vista às 15:06:46: da Agência 2 para a Agência 1 |
-| 21 | App: no fim do prazo a Agência 2 retoma sozinha (15,2 s depois do pedido) | OK | Agência 2 |
-| 22 | App: época 7, igual nas 3 agências | OK | Agência 0 diz que a líder é a 2 (época 7) \| Agência 1 diz que a líder é a 2 (época 7) \| Agência 2 diz que a líder é a 2 (época 7) |
+| 20 | App: a troca aparece: "da Agência 2 para a Agência 1" | OK | Troca vista às 15:37:18: da Agência 2 para a Agência 1 |
+| 21 | App: no fim do prazo a Agência 2 retoma sozinha (15,3 s depois do pedido) | OK | Agência 2 |
+| 22 | App: época 6, igual nas 3 agências | OK | Agência 0 diz que a líder é a 2 (época 6) \| Agência 1 diz que a líder é a 2 (época 6) \| Agência 2 diz que a líder é a 2 (época 6) |
 | 23 | App: o aviso de sucesso sai da tela quando a Agência 2 retoma (não fica dizendo "em 15 s") | OK |  |
 | 24 | App: pedir de novo logo depois: o app mostra a recusa do cooldown (429) | OK | A agência 2 renunciou há pouco. Tente de novo em 29 s. |
 | 25 | App: o 429 não mexe na liderança | OK |  |
 | 26 | App: nenhum erro de JavaScript/Flutter inesperado | OK |  |
-| 27 | backend depois do app: Agência 2 líder na época 7 nas 3 | OK | [{"idAgencia": 0, "liderAtual": 2, "epoca": 7, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 1, "liderAtual": 2, "epoca": 7, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 2, "liderAtual": 2, "epoca": 7, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}] |
-| 28 | nova renúncia da 2 (depois do cooldown) → 200 | OK | {"mensagem":"A Agência 2 renunciou à liderança da época 7. As outras elegem a nova líder pelo heartbeat; em 15 s a Agência 2 volta a ser candidata.","recusaSegundos":15.0,"candidatas":[0,1],"idAgencia |
-| 29 | a 2 reinicia no meio da renúncia e continua recusando (lido do log): a 1 segue líder | OK | {"idAgencia": 2, "liderAtual": null, "epoca": 0, "emEleicao": false, "recusandoLideranca": true, "recusaRestanteSegundos": 11.2, "prazoRenunciaSegundos": 15.0} |
+| 27 | backend depois do app: Agência 2 líder na época 6 nas 3 | OK | [{"idAgencia": 0, "liderAtual": 2, "epoca": 6, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 1, "liderAtual": 2, "epoca": 6, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}, {"idAgencia": 2, "liderAtual": 2, "epoca": 6, "emEleicao": false, "recusandoLideranca": false, "recusaRestanteSegundos": null, "prazoRenunciaSegundos": 15.0}] |
+| 28 | nova renúncia da 2 (depois do cooldown) → 200 | OK | {"mensagem":"A Agência 2 renunciou à liderança da época 6. As outras elegem a nova líder pelo heartbeat; em 15 s a Agência 2 volta a ser candidata.","recusaSegundos":15.0,"candidatas":[0,1],"idAgencia |
+| 29 | a 2 reinicia no meio da renúncia e continua recusando (lido do log): a 1 segue líder | OK | {"idAgencia": 2, "liderAtual": null, "epoca": 0, "emEleicao": false, "recusandoLideranca": true, "recusaRestanteSegundos": 11.9, "prazoRenunciaSegundos": 15.0} |
 | 30 | e retoma só no fim do prazo original de 15 s (15.2 s depois do pedido, com o reinício no meio) | OK | 15.2 s |
-| 31 | o cooldown também sobreviveu ao reinício → 429 | OK | {"detail":"A agência 2 renunciou há pouco. Tente de novo em 30 s.","idAgencia":2,"liderAtual":2,"epoca":9,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegun |
-| 32 | só a 2 no ar → 409 (a renúncia deixaria o sistema sem líder) e nada muda | OK | {"detail":"Nenhuma outra agência no ar pode assumir: a renúncia deixaria o sistema sem líder. Pedido recusado.","idAgencia":2,"liderAtual":2,"epoca":9,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegundos":15.0} |
-| 33 | historico_lideranca.py mostra as três renúncias da Agência 2 (pwsh, app e a do reinício) na linha do tempo | OK | .477  Agência 1 é a líder, época 6   15:06:58.253  Agência 2 é a líder, época 7   15:07:29.576  renúncia: Agência 2 deixou a liderança da época 7 (pedido de operador, recusa por 15.0 s)   15:07:30.385  Agência 1 é a líder, época 8   15:07:44.632  Agência 2 é a líder, época 9 Total: 12 eleições iniciadas, 9 TORNOU_LIDER, 8 troca(s) de agência líder, 0 quedas detectadas pelo heartbeat, 3 renúncia(s) |
+| 31 | o cooldown também sobreviveu ao reinício → 429 | OK | {"detail":"A agência 2 renunciou há pouco. Tente de novo em 30 s.","idAgencia":2,"liderAtual":2,"epoca":8,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegun |
+| 32 | só a 2 no ar → 409 (a renúncia deixaria o sistema sem líder) e nada muda | OK | {"detail":"Nenhuma outra agência no ar pode assumir: a renúncia deixaria o sistema sem líder. Pedido recusado.","idAgencia":2,"liderAtual":2,"epoca":8,"emEleicao":false,"recusandoLideranca":false,"recusaRestanteSegundos":null,"prazoRenunciaSegundos":15.0} |
+| 33 | historico_lideranca.py mostra as três renúncias da Agência 2 (pwsh, app e a do reinício) na linha do tempo | OK | 15.812  Agência 1 é a líder, época 5   15:37:29.960  Agência 2 é a líder, época 6   15:38:01.428  renúncia: Agência 2 deixou a liderança da época 6 (pedido de operador, recusa por 15.0 s)   15:38:01.497  Agência 1 é a líder, época 7   15:38:16.490  Agência 2 é a líder, época 8 Total: 12 eleições iniciadas, 8 TORNOU_LIDER, 7 troca(s) de agência líder, 0 quedas detectadas pelo heartbeat, 3 renúncias |
 
 ## Observações e medições
 
-- Subida: Agência 2 líder na época 3. Prazo da renúncia: 15 s; intervalo mínimo entre renúncias da mesma agência: 30 s depois do fim (valores padrão do config).
-- Medição (pwsh): a 1 assumiu 1.3 s depois do pedido; a 2 retomou 15.1 s depois (prazo de 15 s + a eleição dela).
+- Subida: Agência 2 líder na época 2. Prazo da renúncia: 15 s; intervalo mínimo entre renúncias da mesma agência: 30 s depois do fim (valores padrão do config).
+- Medição (pwsh): a 1 assumiu 1.2 s depois do pedido; a 2 retomou 15.3 s depois (prazo de 15 s + a eleição dela).
 - Esperando 30 s (fim do cooldown) para o pedido pelo app...
-- App: a Agência 1 apareceu 3,1 s depois de confirmar a renúncia; a 2 voltou 15,2 s depois. funcionalidade-adicional.png junta os 3 prints reais (-1-antes, -2-durante, -3-depois).
+- App: a Agência 1 apareceu 3,2 s depois de confirmar a renúncia; a 2 voltou 15,3 s depois. funcionalidade-adicional.png junta os 3 prints reais (-1-antes, -2-durante, -3-depois).
 - Cooldown ainda ativo na 2 (429); esperando 30 s para o caso do 409.
 - Prints em docs/sprint3/e2e/prints: funcionalidade-adicional.png e -cooldown.png (Flutter web no Chromium; não são do Android).
 
@@ -53,14 +53,14 @@ Execução real em 10/11/2026 15:05:45 até 15:08:16 (America/Sao_Paulo), no con
 
 ```
 
-Tuesday, 10 November 2026 15:05:52
+Tuesday, 10 November 2026 15:36:23
 
-mensagem               : A Agência 2 renunciou à liderança da época 3. As outras elegem a nova líder pelo heartbeat; em 15 s a Agência 2 volta a ser candidata.
+mensagem               : A Agência 2 renunciou à liderança da época 2. As outras elegem a nova líder pelo heartbeat; em 15 s a Agência 2 volta a ser candidata.
 recusaSegundos         : 15
 candidatas             : {0, 1}
 idAgencia              : 2
 liderAtual             : 
-epoca                  : 3
+epoca                  : 2
 emEleicao              : False
 recusandoLideranca     : True
 recusaRestanteSegundos : 15
@@ -77,17 +77,16 @@ Só um operador pode pedir a renúncia da líder.
 ## historico_lideranca.py (linha do tempo e resumo)
 
 ```
-  15:05:50.391  Agência 0 é a líder, época 1
-  15:05:51.262  Agência 1 é a líder, época 2
-  15:05:51.849  Agência 2 é a líder, época 3
-  15:05:52.435  renúncia: Agência 2 deixou a liderança da época 3 (pedido de operador, recusa por 15.0 s)
-  15:05:53.405  Agência 1 é a líder, época 4
-  15:06:07.439  Agência 2 é a líder, época 5
-  15:06:43.248  renúncia: Agência 2 deixou a liderança da época 5 (pedido de operador, recusa por 15.0 s)
-  15:06:44.477  Agência 1 é a líder, época 6
-  15:06:58.253  Agência 2 é a líder, época 7
-  15:07:29.576  renúncia: Agência 2 deixou a liderança da época 7 (pedido de operador, recusa por 15.0 s)
-  15:07:30.385  Agência 1 é a líder, época 8
-  15:07:44.632  Agência 2 é a líder, época 9
-Total: 12 eleições iniciadas, 9 TORNOU_LIDER, 8 troca(s) de agência líder, 0 quedas detectadas pelo heartbeat, 3 renúncia(s)
+  15:36:21.735  Agência 1 é a líder, época 1
+  15:36:22.997  Agência 2 é a líder, época 2
+  15:36:23.682  renúncia: Agência 2 deixou a liderança da época 2 (pedido de operador, recusa por 15.0 s)
+  15:36:24.749  Agência 1 é a líder, época 3
+  15:36:38.686  Agência 2 é a líder, época 4
+  15:37:14.956  renúncia: Agência 2 deixou a liderança da época 4 (pedido de operador, recusa por 15.0 s)
+  15:37:15.812  Agência 1 é a líder, época 5
+  15:37:29.960  Agência 2 é a líder, época 6
+  15:38:01.428  renúncia: Agência 2 deixou a liderança da época 6 (pedido de operador, recusa por 15.0 s)
+  15:38:01.497  Agência 1 é a líder, época 7
+  15:38:16.490  Agência 2 é a líder, época 8
+Total: 12 eleições iniciadas, 8 TORNOU_LIDER, 7 troca(s) de agência líder, 0 quedas detectadas pelo heartbeat, 3 renúncias
 ```

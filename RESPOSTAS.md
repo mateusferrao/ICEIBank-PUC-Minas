@@ -19,9 +19,12 @@ daquela época.
 
 ## Declaração de uso de IA
 
-> **Antes de entregar:** confira esta declaração e deixe só o que for verdade. A
-> frase sobre ter revisado e saber explicar cada parte é sua: o
-> `docs/sprint3/DEFESA.md` tem exercícios para isso.
+> **Antes de entregar (apague este aviso):** confira a declaração abaixo e deixe só
+> o que for verdade. Falta a frase que só você pode escrever, como no Sprint 2: "Eu li
+> e revisei o que foi entregue e consigo explicar cada parte." Acrescente-a se for
+> verdade; o `docs/sprint3/DEFESA.md` tem exercícios para isso. Os commits do Sprint 3
+> estão com o autor "Claude" e foram feitos num dia só (10/11/2026); vale dizer isso
+> aqui também.
 
 **Sprint 3.** Usei o Claude (Anthropic), pelo Claude Code, em todo o Sprint 3:
 - no planejamento, por perguntas (as decisões estão em `docs/sprint3/DECISOES.md`);
@@ -156,9 +159,9 @@ Flutter web).
 Ela passa 15 s recusando ser eleita, sem derrubar o processo. As outras percebem pelo
 heartbeat e elegem a maior entre elas. No fim do prazo, ela volta a ser candidata e,
 como tem o maior ID, retoma. Cada liderança nova recebe uma época nova, igual nas 3
-agências. Em 4 execuções do E2E, a 1 assumiu de **0,8 s a 1,9 s** depois do pedido pelo
-PowerShell (o tempo até o próximo heartbeat dela) e a 2 retomou em **15,1 s** (o prazo +
-a eleição). Pelo app, o painel mostrou a Agência 1 de **3,1 s a 3,3 s** depois do toque
+agências. No E2E (`docs/sprint3/e2e/fase5-renuncia.md`), a 1 assumiu **1,2 s** depois do
+pedido pelo PowerShell (o tempo até o próximo heartbeat dela) e a 2 retomou em **15,3 s**
+(o prazo + a eleição). Pelo app, o painel mostrou a Agência 1 **3,2 s** depois do toque
 (heartbeat + o polling de 3 s do app). Depósitos e saques funcionaram durante a renúncia, porque neste sprint a líder
 não coordena operações do banco.
 
@@ -276,9 +279,9 @@ que já morreu. No Sprint 4, isso significaria transações paradas esperando um
 coordenador que não existe.
 
 Medimos com os 3 s do roteiro:
-- **Líder morta (SIGKILL).** As outras duas ficaram estáveis na nova líder entre 0,2 s e 3,2 s, em 10 quedas (duas execuções de 5; médias de 1,4 s e 1,9 s). A porta recusa a conexão na hora, então a detecção depende só de quando cai o próximo heartbeat (entre 0 e 3 s), mais a eleição.
-- **Líder congelada (SIGSTOP).** O processo existe, mas não responde. A troca levou 3,7 s e 4,8 s (duas execuções), porque entra também o timeout de 1 s.
-- **Heartbeat de 0,5 s** (`BULLY_HEARTBEAT_S=0.5`). O failover caiu para 0,3–0,5 s (duas execuções de 3), com 6 vezes mais requisições.
+- **Líder morta (SIGKILL).** As outras duas ficaram estáveis na nova líder entre 0,2 s e 2,9 s, em 10 quedas (duas execuções de 5, médias de 1,9 s e 1,3 s: `fase1-bully.md` e `fase5-regressao-bully.md`). A porta recusa a conexão na hora, então a detecção depende só de quando cai o próximo heartbeat (entre 0 e 3 s), mais a eleição.
+- **Líder congelada (SIGSTOP).** O processo existe, mas não responde. A troca levou 4,8 s e 2,1 s (duas execuções): entra também o timeout de 1 s, e a espera pelo próximo heartbeat varia de 0 a 3 s.
+- **Heartbeat de 0,5 s** (`BULLY_HEARTBEAT_S=0.5`). O failover caiu para 0,4–0,5 s (duas execuções de 3), com 6 vezes mais requisições.
 
 Na nossa implementação o custo do heartbeat em regime é de cerca de 4 GET a cada
 3 s nas 3 agências. A líder também confere a própria liderança (regra 4b das
@@ -300,7 +303,7 @@ líder antiga, a transação pode ficar sem coordenador ou com dois coordenadore
 isso sistemas reais preferem estabilidade: só trocam de líder quando a atual falha
 (como o Raft, com mandatos), ou usam prioridade com histerese. Aqui o
 comportamento ficou como o roteiro pede, e a época permite saber qual liderança é
-a mais nova (no E2E, a retomada pela 2 levou cerca de 1,5 s depois de ela subir).
+a mais nova.
 
 **3. Rede lenta acima de 1 s com o mesmo TIMEOUT.**
 
@@ -312,7 +315,7 @@ O resultado é uma troca de líder desnecessária, e por um tempo podem existir 
 "líderes". Duas reproduções:
 - **Teste unitário** `test_rede_lenta_acima_do_timeout_parece_queda`: atraso de 0,5 s com timeout de 0,2 s gera LIDER_NAO_RESPONDEU sem queda nenhuma.
 - **E2E**: a líder 2 ficou viva mas parada por 6 s (SIGSTOP e SIGCONT). As outras confundiram lenta com morta, a 1 se elegeu, e quando a 2 voltou ela retomou a liderança. Foram 2 TORNOU_LIDER sem nenhuma agência ter caído.
-- **Quanto tempo de lentidão basta?** Medido nos logs: de 2 s a 5 s, conforme o momento. A pausa precisa durar mais que a espera pelo próximo heartbeat (0 a 3 s), mais o timeout dele (1 s), mais o timeout da ELEICAO que a 1 manda à própria 2 (1 s). Numa execução com pausa de 4,5 s, o heartbeat caiu no fim da janela: a 2 voltou a tempo de responder OK à ELEICAO e só se reanunciou, sem troca de líder. Com 3,5 s isso acontece com mais frequência ainda.
+- **Quanto tempo de lentidão basta?** Pela lógica do código, de 2 s a 5 s, conforme o momento. A pausa precisa durar mais que a espera pelo próximo heartbeat (0 a 3 s), mais o timeout dele (1 s), mais o timeout da ELEICAO que a 1 manda à própria 2 (1 s). Se a 2 volta antes disso, ela responde OK à ELEICAO e só se reanuncia, sem troca de líder. Foi o que aconteceu em execuções do teste com pausas de 3,5 s e 4,5 s (vi nos logs, mas esses relatórios não foram guardados); por isso o teste passou a usar 6 s, acima do pior caso.
 
 O sistema se recupera porque, quando a lentidão passa:
 - o COORDENADOR de ID menor é recusado pela agência maior que está viva;
@@ -365,15 +368,15 @@ emulador Android (`docs/sprint3/ANDROID-SMOKE.md`).
 O app consulta a cada **3 s**, com **timeout de 1,5 s** por agência (decisão D18).
 O raciocínio:
 - **Não adianta ser bem mais rápido que o próprio sistema.** As agências levam de
-  0,2 s a 3,2 s para eleger a nova líder depois de uma queda (heartbeat de 3 s,
+  0,2 s a 2,9 s para eleger a nova líder depois de uma queda (heartbeat de 3 s,
   medido na Parte B). Consultando a cada 0,5 s, o app veria a mudança no máximo uns
   segundos antes e faria 6 vezes mais requisições, gastando bateria e dados móveis.
 - **Mais lento deixaria o painel desatualizado.** Com 30 s, ele mostraria uma líder
   que caiu há meio minuto.
 
 No E2E, o painel trocou sozinho da Agência 2 para a 1, sem ninguém tocar na tela.
-Em quatro execuções, a troca levou **de 2,3 s a 6,2 s** depois de derrubar a líder.
-Esse tempo é a eleição no backend (0,2 s a 3,2 s, medido na Parte B) mais a espera
+No E2E do app (`docs/sprint3/e2e/fase3-app.md`), a troca levou **3,3 s** depois de
+derrubar a líder. Esse tempo é a eleição no backend (0,2 s a 2,9 s, medido na Parte B) mais a espera
 até o próximo ciclo do app (até 3 s). O painel também mostra que atualiza sozinho:
 o contador "consulta automática nº N" sobe a cada 3 s.
 
@@ -550,7 +553,7 @@ frontend web ou do `Invoke-RestMethod`). Quando a rede voltou, a agência respon
   estava sem conexão. A operação não foi aplicada.";
 - logo abaixo, o **estado real**: "Saldo real agora: R$ 180,00 · sua operação:
   depósito de R$ 10,00", o vetor que o app conhecia contra o vetor atual da conta
-  (por exemplo [8, 5, 3] × [9, 5, 3]) e a hora da recusa;
+  (no E2E, [9, 2, 4] × [10, 2, 4]) e a hora da recusa;
 - o saldo da tela passou a ser o real (R$ 180,00), e o saldo provisório deixou de
   contar a operação recusada;
 - dois botões: **Reaplicar** e **Descartar**.
@@ -581,7 +584,7 @@ O que o app faz:
   sincronização)". Cada pendência tem seu cartão com o estado, e o aviso de
   "guardado como pendente" sai em laranja com um relógio, não em verde.
 - **Confirmação do envio.** Quando a fila sai, a conta mostra "Depósito de R$ 25,00
-  sincronizado às 14:11:40 · saldo confirmado R$ 125,00".
+  sincronizado às 14:19:25 · saldo confirmado R$ 125,00" (E2E da Fase 4).
 - **Saque offline limitado ao saldo provisório.** No teste, um saque de R$ 500,00
   com provisório de R$ 130,00 foi bloqueado na hora.
 - **Transferência não vai para a fila** (decisão D8). Ela mexe em duas contas,

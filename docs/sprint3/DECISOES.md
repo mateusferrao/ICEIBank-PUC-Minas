@@ -22,28 +22,6 @@ foi usado.
 RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o proxy bloqueia.
 - **D4 — E2E do app.** O app é compilado para Flutter **web** e dirigido pelo Playwright (Chromium), com o "modo avião" simulado por `setOffline`. O container não tem emulador Android nem Android SDK. Android continua sendo o alvo de entrega.
 
-- **D32 — Detalhes do modo offline que vieram das revisões da Fase 4.**
-  - **Contas independentes na fila.** Uma agência fora do ar só segura as pendências das contas dela; as outras contas seguem na mesma rodada.
-  - **Corrida de leitura.** A listagem de contas não sobrescreve uma conta que foi atualizada (por sincronização ou operação) depois que a listagem saiu. Ao reconectar, o app relê as contas e só depois envia a fila.
-  - **Retry sem emendar rodadas.** O timer de 5 s não pede outra rodada enquanto uma está em andamento (achado do E2E: com a agência fora, as rodadas emendavam sem fim).
-  - **"Talvez aplicada".** Uma pendência cujo envio ficou sem resposta, ou que estava sendo enviada quando o app fechou, é marcada. Se ela der 409, o app não diz "não foi aplicada": avisa que a agência pode já tê-la aplicado (por exemplo, se a agência reiniciou e perdeu o registro de chaves, que fica em memória) e pede para conferir o saldo real.
-  - **Reaplicar** pede confirmação mostrando o saldo real e o saldo depois, e não aceita toque duplo. A pendência nova é gravada antes de a antiga ser apagada.
-  - **Ordem da fila** por um contador do app (`seq`), não pela hora do aparelho.
-  - **Telas.** O número grande é sempre o saldo confirmado pela agência; o provisório aparece embaixo, em laranja. Uma mensagem velha some quando deixa de valer (pendência enviada ou em conflito; "sem conexão" quando a conexão volta). A conta mostra as pendências já enviadas, com a hora. O texto da fila diz o motivo real (sem conexão, agência sem resposta ou aguardando a operação anterior). A tela de login, num 401 com fila, diz que as pendências continuam guardadas e que não precisa refazer.
-  - **Depois de um conflito**, uma operação nova da mesma conta parte do vetor do cache, que já tem o estado real que a pessoa viu. As pendências antigas, feitas antes do conflito, continuam com o vetor antigo e podem dar 409 de novo: nada é aplicado sobre um estado que a pessoa não viu.
-  - **Entradas ilegíveis** no armazenamento local são deixadas de lado e contadas, sem travar o app.
-  - Uma conta que sumiu da agência, mas tem pendências, continua na lista (marcada) até a pessoa remover as pendências.
-  - Fila e cache são por usuário, não por endereço: trocar o host na configuração (ex.: `10.0.2.2` → IP do PC) continua enviando a mesma fila, porque é o mesmo conjunto de agências.
-
-- **D33 — Detalhes da renúncia que vieram das revisões da Fase 5.**
-  - **Anúncio perdido.** Se o COORDENADOR de quem assumiu não chega à agência que renunciou, o heartbeat dela pergunta às outras (`GET /bully/lider`) e adota a líder de época mais nova que elas conhecem (evento `LIDER_ADOTADO`). No fim do prazo, ela pergunta a época atual antes de se candidatar. Sem isso, ela ficava sem líder o prazo todo e depois repetia uma época já usada (reproduzido pela revisão).
-  - **Reinício no meio.** A renúncia e o cooldown são lidos do último `LIDER_RENUNCIOU` do log ao subir (evento `RENUNCIA_RESTAURADA`), como a época. Reiniciar a agência não cancela a "janela de manutenção" nem burla o cooldown.
-  - **Ninguém mais no ar.** Se todas as outras caem durante o prazo, a agência que renunciou encerra a renúncia antes e volta a liderar: recusar só deixaria o sistema sem líder. No pedido, se ninguém mais pode assumir, a resposta é 409.
-  - **Ordem das recusas:** não é a líder → 409; cooldown → 429 com `Retry-After`; ninguém pode assumir → 409.
-  - **Operador** não cria contas (403). Ele só existe para a renúncia.
-  - `GET /bully/lider` ganhou `recusandoLideranca`, `recusaRestanteSegundos` e `prazoRenunciaSegundos`. O app usa o último para o diálogo dizer o prazo real.
-  - **Limitações aceitas:** o prazo é fixo (não dá para encerrar antes pelo operador); cada renúncia custa duas trocas de líder, o mesmo custo de eleição que a resposta 6.4-2 discute; no Sprint 4, com 2PC, a renúncia teria de esperar (ou recusar) enquanto houver uma transação aberta.
-
 ## Backend
 
 - **D5 — Autenticação do `/sincronizar`.** JWT mais posse, como todas as rotas de conta desde o Sprint 1. O exemplo do roteiro não tem autenticação, mas segui-lo deixaria qualquer pessoa depositar ou sacar em qualquer conta.
@@ -145,6 +123,18 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
   - **Transferência pelos dois caminhos.** A mesma transferência enviada pelo `/transferencias` e pelo `/sincronizar` com a mesma chave **não** é deduplicada, porque os namespaces são diferentes. O app não faz transferência offline (D8), então isso fica só documentado.
   - **Registro de chaves.** Fica em memória, sem limite de tamanho. É uma dívida que vai para o Sprint 4.
 - **D30 — Modo do roteiro para comparação (`SYNC_VETOR=agencia`).** Com essa variável, o `/sincronizar` compara com o vetor da agência inteira, e o `GET /contas/{id}` devolve esse vetor, exatamente como o exemplo da seção 9.3. O padrão continua `conta` (D21). Esse modo serve só para medir a diferença na pergunta 9.6-2, com chamadas HTTP reais, e não é a funcionalidade adicional.
+- **D32 — Detalhes do modo offline que vieram das revisões da Fase 4.**
+  - **Contas independentes na fila.** Uma agência fora do ar só segura as pendências das contas dela; as outras contas seguem na mesma rodada.
+  - **Corrida de leitura.** A listagem de contas não sobrescreve uma conta que foi atualizada (por sincronização ou operação) depois que a listagem saiu. Ao reconectar, o app relê as contas e só depois envia a fila.
+  - **Retry sem emendar rodadas.** O timer de 5 s não pede outra rodada enquanto uma está em andamento (achado do E2E: com a agência fora, as rodadas emendavam sem fim).
+  - **"Talvez aplicada".** Uma pendência cujo envio ficou sem resposta, ou que estava sendo enviada quando o app fechou, é marcada. Se ela der 409, o app não diz "não foi aplicada": avisa que a agência pode já tê-la aplicado (por exemplo, se a agência reiniciou e perdeu o registro de chaves, que fica em memória) e pede para conferir o saldo real.
+  - **Reaplicar** pede confirmação mostrando o saldo real e o saldo depois, e não aceita toque duplo. A pendência nova é gravada antes de a antiga ser apagada.
+  - **Ordem da fila** por um contador do app (`seq`), não pela hora do aparelho.
+  - **Telas.** O número grande é sempre o saldo confirmado pela agência; o provisório aparece embaixo, em laranja. Uma mensagem velha some quando deixa de valer (pendência enviada ou em conflito; "sem conexão" quando a conexão volta). A conta mostra as pendências já enviadas, com a hora. O texto da fila diz o motivo real (sem conexão, agência sem resposta ou aguardando a operação anterior). A tela de login, num 401 com fila, diz que as pendências continuam guardadas e que não precisa refazer.
+  - **Depois de um conflito**, uma operação nova da mesma conta parte do vetor do cache, que já tem o estado real que a pessoa viu. As pendências antigas, feitas antes do conflito, continuam com o vetor antigo e podem dar 409 de novo: nada é aplicado sobre um estado que a pessoa não viu.
+  - **Entradas ilegíveis** no armazenamento local são deixadas de lado e contadas, sem travar o app.
+  - Uma conta que sumiu da agência, mas tem pendências, continua na lista (marcada) até a pessoa remover as pendências.
+  - Fila e cache são por usuário, não por endereço: trocar o host na configuração (ex.: `10.0.2.2` → IP do PC) continua enviando a mesma fila, porque é o mesmo conjunto de agências.
 
 ## Funcionalidade adicional e entrega
 
@@ -168,6 +158,14 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
   - **O que não é feito:** nenhuma montagem que imite Android ou Windows.
   - **Script de demonstração:** o `demo-sprint3.ps1 -CapturarPrints` roda no Windows, para o aluno substituir os prints pelos do emulador.
   - **Vídeo:** uma gravação real e contínua, com legendas, em mp4 de até 25 MB versionado. O roteiro de falas fica pronto para o aluno narrar.
+- **D33 — Detalhes da renúncia que vieram das revisões da Fase 5.**
+  - **Anúncio perdido.** Se o COORDENADOR de quem assumiu não chega à agência que renunciou, o heartbeat dela pergunta às outras (`GET /bully/lider`) e adota a líder de época mais nova que elas conhecem (evento `LIDER_ADOTADO`). No fim do prazo, ela pergunta a época atual antes de se candidatar. Sem isso, ela ficava sem líder o prazo todo e depois repetia uma época já usada (reproduzido pela revisão).
+  - **Reinício no meio.** A renúncia e o cooldown são lidos do último `LIDER_RENUNCIOU` do log ao subir (evento `RENUNCIA_RESTAURADA`), como a época. Reiniciar a agência não cancela a "janela de manutenção" nem burla o cooldown.
+  - **Ninguém mais no ar.** Se todas as outras caem durante o prazo, a agência que renunciou encerra a renúncia antes e volta a liderar: recusar só deixaria o sistema sem líder. No pedido, se ninguém mais pode assumir, a resposta é 409.
+  - **Ordem das recusas:** não é a líder → 409; cooldown → 429 com `Retry-After`; ninguém pode assumir → 409.
+  - **Operador** não cria contas (403). Ele só existe para a renúncia.
+  - `GET /bully/lider` ganhou `recusandoLideranca`, `recusaRestanteSegundos` e `prazoRenunciaSegundos`. O app usa o último para o diálogo dizer o prazo real.
+  - **Limitações aceitas:** o prazo é fixo (não dá para encerrar antes pelo operador); cada renúncia custa duas trocas de líder, o mesmo custo de eleição que a resposta 6.4-2 discute; no Sprint 4, com 2PC, a renúncia teria de esperar (ou recusar) enquanto houver uma transação aberta.
 
 ## Regras técnicas que vieram da revisão independente do plano
 

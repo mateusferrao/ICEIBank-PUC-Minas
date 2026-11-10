@@ -218,10 +218,21 @@ try {
   Write-Host ("A agencia 1 assumiu {0:N1} s depois do pedido; a 2 continua no ar, recusando a lideranca." -f $t)
   Mostrar-Lideres @(0, 1, 2)
   Pausa "PRINT -> evidencias\sprint3\funcionalidade-adicional-terminal.png (pedido de renuncia + as 3 agencias)" "funcionalidade-adicional-terminal" "lado-a-lado"
-  Pausa-App "Login operador/senha-operador, aba Lideranca: o botao 'Pedir renuncia' aparece so para ele. Print evidencias\sprint3\funcionalidade-adicional.png quando a 1 assumir"
   Write-Host "Esperando o fim do prazo da renuncia (a 2 volta a ser candidata e retoma)..."
   $t = Esperar-Lider @(0, 1, 2) 2 40
   Mostrar-Lideres @(0, 1, 2)
+  if (-not $SemPausas -and -not $CapturarPrints) {
+    # A mesma agencia so aceita outra renuncia 30 s depois do fim da anterior (429).
+    Write-Host "Esperando o intervalo minimo entre renuncias (31 s) para o pedido pelo app..."
+    Start-Sleep -Seconds 31
+  }
+  Pausa-App "Login operador/senha-operador, aba Lideranca: toque em 'Pedir renuncia da Agencia 2' e confirme. Quando a 1 assumir, print evidencias\sprint3\funcionalidade-adicional.png (este terminal com o Get-Date visivel)"
+  if (-not $SemPausas -and -not $CapturarPrints) {
+    Hora
+    Mostrar-Lideres @(0, 1, 2)
+    Write-Host "Esperando a 2 retomar depois da renuncia pedida pelo app..."
+    $t = Esperar-Lider @(0, 1, 2) 2 40
+  }
 
   # ------------------------------------------------------- 7.2 historico
   Titulo "6) Historico de liderancas (tarefa 7.2)"

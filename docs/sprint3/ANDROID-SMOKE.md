@@ -12,7 +12,10 @@ ficam marcados `PENDENTE-ANDROID` no REQUISITOS.md.
    3.44 ou mais novo**; o app foi testado com o 3.47.9. Se estiver abaixo, rode
    `flutter upgrade`. Guarde a saída do `flutter doctor` (item G9).
 2. Suba o RabbitMQ (CloudAMQP) e as 3 agências, como no Sprint 2. Para testar o
-   token expirado (item 13), suba-as com `$env:TOKEN_USUARIO_MINUTOS=1`.
+   token expirado (item 13), suba-as com `$env:TOKEN_USUARIO_MINUTOS=1`. Depois do item
+   13, **reinicie as agências sem essa variável**: senão a sessão expira a cada minuto
+   nos itens seguintes. Reiniciar apaga as contas (ficam em memória), então recrie a
+   conta 0 antes do item 17.
 3. Crie a conta do Bruno, que vai receber a transferência entre agências: pelo
    frontend web ou pelo PowerShell, entre como `bruno` na agência 1 e crie a
    conta 1.
@@ -51,6 +54,7 @@ ficam marcados `PENDENTE-ANDROID` no REQUISITOS.md.
 | 20 | Tocar em Reaplicar | Confirmação "Saldo real… Depois…"; "Sim, depósito" aplica: saldo real + 5 | |
 | 21 | Modo avião; sacar mais do que o saldo provisório | Bloqueado: "Saldo insuficiente considerando as operações pendentes" | |
 | 22 | Ainda em modo avião, depositar 2; fechar o app (deslizar para fora) e abrir de novo | A pendência continua lá; ao desligar o modo avião, ela sai sozinha | |
+| 23 | Sair e entrar como `operador`/`senha-operador`. Aba Liderança: "Pedir renúncia da Agência 2" e confirmar | A Agência 1 assume em poucos segundos; a visão da 2 diz "renunciou: recusa a liderança por mais N s"; depois de 15 s a 2 retoma. **Print `funcionalidade-adicional.png`** (com o terminal e o `Get-Date`). Pedir de novo logo em seguida mostra o 429 em laranja | |
 
 Bloco do item 19 (troque 4000 por 4000+OFFSET):
 
@@ -71,5 +75,10 @@ Deixe um PowerShell com `Get-Date` visível ao lado do emulador. Salve em
   terminal da agência 2 e outro depois que o painel mostrar a Agência 1. Anote
   quantos segundos levou (pergunta 8.3-1).
 
-Se algum item falhar, anote o número e a mensagem. Se tudo passar, marque `D10`,
-`EV4` e `EV5` no `docs/sprint3/REQUISITOS.md`.
+Se algum item falhar, anote o número e a mensagem. Se tudo passar, marque no
+`docs/sprint3/REQUISITOS.md`:
+- os itens do app: `D1` a `D11`, `F7` e `G9` (a saída do `flutter doctor`);
+- as evidências refeitas no emulador: `EV4`, `EV5`, `EV7`, `EV8`, `EV9` e `X4`.
+
+Troque os arquivos de `evidencias/sprint3/` pelos seus prints e atualize a tabela do
+`evidencias/sprint3/README.md` (plataforma: emulador Android).

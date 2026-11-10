@@ -60,7 +60,7 @@ retomar.
 1. Com `$env:BULLY_HEARTBEAT_S="0.5"` nas 3, derrube a 2 e compare o tempo de failover
    com o padrão (pergunta 6.4-1).
 2. Explique a medição: **líder morta** troca em 0,2 a 3,2 s; **líder congelada** troca em
-   cerca de 4 s, porque entra o timeout. Por que a diferença? A porta fechada recusa a
+   2 a 5 s (medido: 2,1 e 4,8 s), porque entra o timeout. Por que a diferença? A porta fechada recusa a
    conexão na hora; um processo parado só falha no timeout.
 3. Pergunta provável: *"a líder também verifica?"*. No roteiro, não. Aqui ela pergunta
    às outras e se candidata de novo se achar uma maior viva ou uma época mais nova.
