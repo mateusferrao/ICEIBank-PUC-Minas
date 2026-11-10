@@ -30,9 +30,9 @@ ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
 def _estornar(estado, origem: dict, valor_centavos: int, detalhes: dict, motivo: str) -> None:
     """Desfaz o débito local e deixa o estorno registrado no log."""
     origem["saldo_centavos"] += valor_centavos
-    estado.registro.registrar(
-        "TRANSFERENCIA_ESTORNADA", estado.relogio.evento_local(), {**detalhes, "motivo": motivo}
-    )
+    vetor = estado.relogio.evento_local()
+    origem["vetor"] = vetor
+    estado.registro.registrar("TRANSFERENCIA_ESTORNADA", vetor, {**detalhes, "motivo": motivo})
 
 
 async def transferir(
@@ -84,6 +84,25 @@ async def transferir(
     return resposta
 
 
+async def transferir_de(estado, body: TransferenciaIn, origem: dict, chave: str | None) -> dict:
+    """Transferência chamada pelo /sincronizar (Sprint 3, D25). A posse e a chave
+    de idempotência já foram conferidas por quem chama; aqui ficam as validações e
+    a execução, iguais às do /transferencias."""
+    if body.idOrigem == body.idDestino:
+        raise HTTPException(status_code=400, detail="Origem e destino devem ser contas diferentes.")
+    valor_centavos = reais_para_centavos(body.valor)
+    if origem["saldo_centavos"] < valor_centavos:
+        raise HTTPException(status_code=400, detail="Saldo insuficiente.")
+    if chave:
+        estado.idempotencia.marcar_em_andamento(chave)
+    try:
+        return await _executar(estado, body, origem, valor_centavos, chave or str(uuid.uuid4()))
+    except BaseException:
+        if chave:
+            estado.idempotencia.remover(chave)
+        raise
+
+
 async def _executar(estado, body: TransferenciaIn, origem: dict, valor_centavos: int, message_id: str) -> dict:
     detalhes = {
         "idOrigem": body.idOrigem, "idDestino": body.idDestino, "valor": body.valor, "messageId": message_id,
@@ -93,6 +112,7 @@ async def _executar(estado, body: TransferenciaIn, origem: dict, valor_centavos:
     # Débito local (acontece sempre)
     vetor_debito = estado.relogio.evento_local()
     origem["saldo_centavos"] -= valor_centavos
+    origem["vetor"] = vetor_debito
     estado.registro.registrar("TRANSFERENCIA_DEBITO", vetor_debito, detalhes)
 
     # Crédito na mesma agência
@@ -103,6 +123,7 @@ async def _executar(estado, body: TransferenciaIn, origem: dict, valor_centavos:
             raise HTTPException(status_code=404, detail="Conta de destino não encontrada.")
         vetor_credito = estado.relogio.evento_local()
         destino["saldo_centavos"] += valor_centavos
+        destino["vetor"] = vetor_credito
         estado.registro.registrar("TRANSFERENCIA_CREDITO", vetor_credito, detalhes)
         return {"mensagem": "Transferência concluída (mesma agência)."}
 

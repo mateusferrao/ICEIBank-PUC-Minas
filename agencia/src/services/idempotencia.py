@@ -29,8 +29,10 @@ class Idempotencia:
     def marcar_em_andamento(self, chave: str, contexto: dict | None = None) -> None:
         self._registros[chave] = {"status": self.EM_ANDAMENTO, "contexto": contexto}
 
-    def concluir(self, chave: str, resposta: dict) -> None:
-        self._registros[chave] = {"status": self.CONCLUIDA, "resposta": resposta}
+    def concluir(self, chave: str, resposta: dict, impressao: tuple | None = None) -> None:
+        """`impressao` identifica a operação (Sprint 3): um reenvio com a mesma
+        chave e outra operação é recusado em vez de devolver a resposta errada."""
+        self._registros[chave] = {"status": self.CONCLUIDA, "resposta": resposta, "impressao": impressao}
 
     def falhar(self, chave: str, contexto: dict) -> None:
         self._registros[chave] = {"status": self.FALHOU, "contexto": contexto}

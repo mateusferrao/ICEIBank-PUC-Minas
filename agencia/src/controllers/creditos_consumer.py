@@ -76,6 +76,7 @@ def criar_handler(app: FastAPI):
             _rejeitar(estado, vetor, detalhes, tentativa, "conta nao encontrada")
 
         conta["saldo_centavos"] += centavos
+        conta["vetor"] = vetor  # Sprint 3 (D21): o vetor da conta é o do último evento que a alterou
         estado.registro.registrar("TRANSFERENCIA_CREDITO_REMOTO", vetor, detalhes)
         estado.idempotencia.concluir(chave, {"mensagem": "Crédito remoto aplicado."})
 
