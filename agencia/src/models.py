@@ -54,7 +54,7 @@ class LoginIn(BaseModel):
 # Um vetor do relógio vetorial: exatamente uma posição por agência, inteiros >= 0.
 # StrictInt recusa "1", 1.0 e true. É a mesma validação que o consumidor de
 # créditos faz na mensagem do RabbitMQ.
-ContadorVetor = Annotated[StrictInt, Field(ge=0)]
+ContadorVetor = Annotated[StrictInt, Field(ge=0, le=10**12)]
 Vetor = Annotated[list[ContadorVetor], Field(min_length=NUMERO_AGENCIAS, max_length=NUMERO_AGENCIAS)]
 IdAgencia = Annotated[StrictInt, Field(ge=0, lt=NUMERO_AGENCIAS)]
 
@@ -62,10 +62,10 @@ IdAgencia = Annotated[StrictInt, Field(ge=0, lt=NUMERO_AGENCIAS)]
 class EleicaoIn(BaseModel):
     origemId: IdAgencia
     vetorEnvio: Vetor
-    epoca: Annotated[StrictInt, Field(ge=0)] = 0
+    epoca: Annotated[StrictInt, Field(ge=0, le=10**9)] = 0
 
 
 class CoordenadorIn(BaseModel):
     liderId: IdAgencia
     vetorEnvio: Vetor
-    epoca: Annotated[StrictInt, Field(ge=0)] = 0
+    epoca: Annotated[StrictInt, Field(ge=0, le=10**9)] = 0

@@ -55,6 +55,7 @@ TIPOS_BULLY = (
     "ELEICAO_RECEBIDA",
     "ELEICAO_SEM_COORDENADOR",
     "TORNOU_LIDER",
+    "LIDER_REANUNCIADO",
     "COORDENADOR_ENVIADO",
     "LIDER_ANUNCIADO",
     "COORDENADOR_REJEITADO",
@@ -93,10 +94,15 @@ class ServicoBully:
         self._emitir_token = emitir_token or auth_service.emitir_token_servico
 
         self.lider: int | None = None
-        self.epoca = epoca_inicial          # maior época conhecida
+        # Duas épocas: a maior que esta agência já viu (para o próximo anúncio dela
+        # ser mais novo) e a da líder atual (para recusar anúncios atrasados).
+        self.epoca = epoca_inicial
+        self.epoca_lider = 0
         self.eleicao_em_andamento = False
         self._coordenadores_aceitos = 0     # conta os COORDENADOR aceitos (para o prazo)
-        self._aguardando_coordenador = False
+        self._aguardando_coordenador = 0    # quantas esperas por COORDENADOR estão ativas
+        self._recusas_token = 0             # recusas seguidas do token de serviço
+        self._eleicao_bloqueada_ate = 0.0   # backoff depois de recusas
         self._cliente: httpx.AsyncClient | None = None
         self._tarefas: set[asyncio.Task] = set()
         self._parado = False
@@ -104,6 +110,8 @@ class ServicoBully:
     # ------------------------------------------------------------------ ciclo
     async def iniciar(self) -> None:
         """Chamado no lifespan: cria o cliente HTTP e agenda a eleição inicial e o heartbeat."""
+        if self._cliente is not None:
+            return
         self._cliente = self._criar_cliente()
         self._agendar(self._subida())
 
@@ -138,9 +146,12 @@ class ServicoBully:
     async def _subida(self) -> None:
         # Espera a porta abrir (o lifespan roda antes) mais um pouco de jitter.
         await asyncio.sleep(self.atraso_inicial + random.uniform(0, self.atraso_inicial))
-        await self._descobrir_epoca()
-        if self.lider is None:
-            await self.iniciar_eleicao()
+        try:
+            await self._descobrir_epoca()
+            if self.lider is None:
+                await self.iniciar_eleicao()
+        except Exception as erro:  # um erro aqui não pode matar o heartbeat
+            print(f"[Bully {self.id}] erro na eleição inicial: {erro!r}")
         await self._laco_heartbeat()
 
     async def _laco_heartbeat(self) -> None:
@@ -156,25 +167,29 @@ class ServicoBully:
         qual é a época atual. Uma agência que acabou de subir ainda não sabe quantas
         lideranças já houve. Sem isso, ao vencer, ela anunciaria uma época repetida,
         e as agências mostrariam números diferentes."""
-        async def consultar(i: int) -> int:
-            try:
-                async with asyncio.timeout(self.timeout):
-                    r = await self._cliente.get(f"{self.urls[i]}/bully/lider", timeout=self.timeout)
-                epoca = r.json().get("epoca", 0) if r.status_code == 200 else 0
-                return epoca if isinstance(epoca, int) else 0
-            except (httpx.HTTPError, asyncio.TimeoutError, ValueError):
-                return 0
         outras = [i for i in self.urls if i != self.id]
-        epocas = await asyncio.gather(*(consultar(i) for i in outras))
+        visoes = await asyncio.gather(*(self._ler_lider(i) for i in outras))
+        epocas = [v["epoca"] for v in visoes if v and isinstance(v.get("epoca"), int)]
         self.epoca = max([self.epoca, *epocas])
+
+    async def _ler_lider(self, i: int) -> dict | None:
+        """GET /bully/lider de outra agência (não mexe no relógio de ninguém).
+        Devolve o JSON se for um dict válido, ou None se ela não respondeu."""
+        try:
+            async with asyncio.timeout(self.timeout):
+                r = await self._cliente.get(f"{self.urls[i]}/bully/lider", timeout=self.timeout)
+            dados = r.json() if r.status_code == 200 else None
+        except (httpx.HTTPError, asyncio.TimeoutError, ValueError):
+            return None
+        return dados if isinstance(dados, dict) else None
 
     # ------------------------------------------------------------- consultas
     def estado(self) -> dict:
         return {
             "idAgencia": self.id,
             "liderAtual": self.lider,
-            "epoca": self.epoca,
-            "emEleicao": self.eleicao_em_andamento or self._aguardando_coordenador,
+            "epoca": self.epoca_lider,
+            "emEleicao": self.eleicao_em_andamento or self._aguardando_coordenador > 0,
         }
 
     # -------------------------------------------------------------- eleição
@@ -202,6 +217,8 @@ class ServicoBully:
         finally:
             self.eleicao_em_andamento = False
 
+        if self._coordenadores_aceitos != coordenadores_antes and self.lider is not None and self.lider > self.id:
+            return  # uma maior se anunciou enquanto eu esperava as respostas
         if not alguem_respondeu:
             await self._tornar_me_lider()
         elif self._coordenadores_aceitos == coordenadores_antes:
@@ -209,11 +226,17 @@ class ServicoBully:
             self._agendar(self._vigiar_coordenador(coordenadores_antes))
 
     async def _vigiar_coordenador(self, coordenadores_antes: int) -> None:
-        self._aguardando_coordenador = True
+        # Espera até `t_coord`, mas termina assim que um COORDENADOR é aceito.
+        # Esperar sempre o prazo inteiro deixaria a agência "em eleição" (e sem
+        # heartbeat) por até 2 s depois de a líder nova já ter se anunciado.
+        self._aguardando_coordenador += 1
+        limite = asyncio.get_running_loop().time() + self.t_coord
         try:
-            await asyncio.sleep(self.t_coord)
+            while (self._coordenadores_aceitos == coordenadores_antes
+                   and asyncio.get_running_loop().time() < limite):
+                await asyncio.sleep(min(0.05, self.t_coord / 10))
         finally:
-            self._aguardando_coordenador = False
+            self._aguardando_coordenador -= 1
         if self._coordenadores_aceitos == coordenadores_antes:
             self.registro.registrar(
                 "ELEICAO_SEM_COORDENADOR", self.relogio.evento_local(),
@@ -222,10 +245,19 @@ class ServicoBully:
             await self.iniciar_eleicao()
 
     async def _tornar_me_lider(self) -> None:
-        self.epoca += 1
+        # Já sou a líder e não existe época mais nova: só reanuncio, na mesma época
+        # (por exemplo, a resposta a uma agência que acabou de subir). Senão, é uma
+        # liderança nova, numa época maior que todas as que esta agência já viu.
+        reanuncio = self.lider == self.id and self.epoca == self.epoca_lider
+        if not reanuncio:
+            self.epoca += 1
+            self.epoca_lider = self.epoca
         self.lider = self.id
+        # TORNOU_LIDER só quando começa uma liderança nova (época nova). O
+        # reanúncio da mesma liderança tem outro nome, para o histórico contar certo.
         self.registro.registrar(
-            "TORNOU_LIDER", self.relogio.evento_local(), {"idAgencia": self.id, "epoca": self.epoca}
+            "LIDER_REANUNCIADO" if reanuncio else "TORNOU_LIDER", self.relogio.evento_local(),
+            {"idAgencia": self.id, "epoca": self.epoca_lider},
         )
         outras = sorted(i for i in self.urls if i != self.id)
         vetor_envio = self.relogio.ao_enviar()
@@ -257,12 +289,17 @@ class ServicoBully:
             self._agendar(self.iniciar_eleicao())
             return {"aceito": False, **self.estado()}
 
-        if self.lider is not None and lider_id < self.lider and epoca <= self.epoca:
-            # Anúncio atrasado de um ID menor que a líder atual, sem época mais nova.
-            self.registro.registrar("COORDENADOR_IGNORADO", vetor, {**detalhes, "liderAtual": self.lider})
+        atrasado = epoca < self.epoca_lider
+        empate_menor = epoca == self.epoca_lider and self.lider is not None and lider_id < self.lider
+        if atrasado or empate_menor:
+            # Anúncio de uma época mais velha que a da líder atual (chegou atrasado,
+            # por exemplo de uma agência que já caiu), ou da mesma época com ID menor.
+            self.registro.registrar("COORDENADOR_IGNORADO", vetor, {**detalhes, "liderAtual": self.lider,
+                                                                     "epocaLider": self.epoca_lider})
             return {"aceito": False, **self.estado()}
 
         self.lider = lider_id
+        self.epoca_lider = epoca
         self.epoca = max(self.epoca, epoca)
         self._coordenadores_aceitos += 1
         self.registro.registrar("LIDER_ANUNCIADO", vetor, detalhes)
@@ -270,19 +307,22 @@ class ServicoBully:
 
     # ------------------------------------------------------------ heartbeat
     async def verificar_lider(self) -> None:
-        if self.eleicao_em_andamento or self._aguardando_coordenador:
+        if self.eleicao_em_andamento or self._aguardando_coordenador > 0:
             return
         lider = self.lider
         if lider is None:
+            if asyncio.get_running_loop().time() < self._eleicao_bloqueada_ate:
+                return  # backoff: as outras estão recusando o meu token
             await self.iniciar_eleicao()
             return
         if lider == self.id:
-            # O roteiro diz que a líder não verifica nada. O E2E mostrou um caso que
-            # isso deixa passar: a líder congela (pausa do processo, sem cair), as
-            # outras elegem outra, e quando ela volta continua se achando líder, sem
-            # ninguém avisá-la. Então a líder também pergunta às outras (GET, sem
-            # mexer no relógio) e, se alguma conhece uma líder diferente numa época
-            # mais nova, ela se candidata de novo.
+            # O roteiro diz que a líder não verifica nada. Os testes mostraram dois
+            # casos que isso deixa passar, e nos dois ficariam duas líderes para sempre:
+            # 1. a líder congela (pausa do processo, sem cair), as outras elegem outra,
+            #    e quando ela volta continua se achando líder, sem ninguém avisá-la;
+            # 2. duas agências se declaram líderes na mesma época e o anúncio da maior
+            #    se perde.
+            # Por isso a líder também pergunta às outras (GET, sem mexer no relógio).
             await self._conferir_minha_lideranca()
             return
 
@@ -290,7 +330,8 @@ class ServicoBully:
             async with asyncio.timeout(self.timeout):
                 resposta = await self._cliente.get(f"{self.urls[lider]}/bully/lider", timeout=self.timeout)
             resposta.raise_for_status()
-            visao = resposta.json().get("liderAtual")
+            dados = resposta.json()
+            visao = dados.get("liderAtual") if isinstance(dados, dict) else None
         except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as erro:
             if self.lider != lider:
                 return  # a líder mudou enquanto eu esperava a resposta
@@ -311,29 +352,31 @@ class ServicoBully:
             await self.iniciar_eleicao()
 
     async def _conferir_minha_lideranca(self) -> None:
-        async def visao(i: int) -> dict | None:
-            try:
-                async with asyncio.timeout(self.timeout):
-                    r = await self._cliente.get(f"{self.urls[i]}/bully/lider", timeout=self.timeout)
-                return r.json() if r.status_code == 200 else None
-            except (httpx.HTTPError, asyncio.TimeoutError, ValueError):
-                return None
         outras = [i for i in self.urls if i != self.id]
-        for i, v in zip(outras, await asyncio.gather(*(visao(i) for i in outras))):
-            if not v or self.lider != self.id:
-                continue
-            outra_lider, epoca = v.get("liderAtual"), v.get("epoca", 0)
-            # Só uma época MAIOR prova que houve uma eleição sem mim. Uma seguidora
-            # com visão errada na mesma época é corrigida pelo heartbeat dela.
-            if outra_lider is not None and outra_lider != self.id and isinstance(epoca, int) and epoca > self.epoca:
-                self.registro.registrar(
-                    "LIDER_DIVERGENTE", self.relogio.evento_local(),
-                    {"agencia": self.id, "euAchava": self.id, "elaDiz": outra_lider, "fonte": i, "epocaDela": epoca},
-                )
-                self.epoca = max(self.epoca, epoca)
-                self.lider = None
-                await self.iniciar_eleicao()
-                return
+        visoes = dict(zip(outras, await asyncio.gather(*(self._ler_lider(i) for i in outras))))
+        if self.lider != self.id:
+            return  # a liderança mudou enquanto eu perguntava
+        # Caso 2: existe uma agência de ID maior viva. Pelo Bully, ela é quem deveria
+        # liderar, então chamo a eleição (ela responde OK e se anuncia).
+        maior_viva = next((i for i in outras if i > self.id and visoes[i] is not None), None)
+        # Caso 1: alguém conhece uma liderança numa época MAIOR que a minha, prova de
+        # que houve uma eleição sem mim.
+        mais_nova = next((i for i in outras if visoes[i] and isinstance(visoes[i].get("epoca"), int)
+                          and visoes[i]["epoca"] > self.epoca_lider
+                          and visoes[i].get("liderAtual") not in (None, self.id)), None)
+        fonte = maior_viva if maior_viva is not None else mais_nova
+        if fonte is None:
+            return
+        v = visoes[fonte]
+        self.registro.registrar(
+            "LIDER_DIVERGENTE", self.relogio.evento_local(),
+            {"agencia": self.id, "euAchava": self.id, "elaDiz": v.get("liderAtual"), "fonte": fonte,
+             "epocaDela": v.get("epoca"), "motivo": "agencia maior viva" if fonte == maior_viva else "epoca mais nova"},
+        )
+        if isinstance(v.get("epoca"), int):
+            self.epoca = max(self.epoca, v["epoca"])
+        self.lider = None
+        await self.iniciar_eleicao()
 
     # -------------------------------------------------------------- envio
     async def _post(self, destino: int, caminho: str, corpo: dict) -> dict | None:
@@ -349,13 +392,20 @@ class ServicoBully:
         except (httpx.HTTPError, asyncio.TimeoutError):
             return None
         if resposta.status_code in (401, 403):
-            # A agência está viva, mas recusou o token (JWT_SECRET diferente?). Conta
-            # como "respondeu", para não virar duas líderes, e deixa o problema no log.
+            # A agência está viva, mas recusou o token (JWT_SECRET diferente, relógio
+            # da máquina muito adiantado?). Conta como "respondeu", para não virar duas
+            # líderes, deixa o problema no log e espera cada vez mais antes de tentar
+            # outra eleição (backoff), para não ficar em laço.
+            self._recusas_token += 1
+            espera = min(30.0, self.intervalo_heartbeat * 2 ** self._recusas_token)
+            self._eleicao_bloqueada_ate = asyncio.get_running_loop().time() + espera
             self.registro.registrar(
                 "BULLY_TOKEN_RECUSADO", self.relogio.evento_local(),
-                {"destino": destino, "caminho": caminho, "status": resposta.status_code},
+                {"destino": destino, "caminho": caminho, "status": resposta.status_code,
+                 "proximaTentativaEmSegundos": round(espera, 1)},
             )
             return {}
+        self._recusas_token = 0
         if resposta.status_code >= 400:
             return {}
         try:

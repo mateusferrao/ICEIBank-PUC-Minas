@@ -7,6 +7,7 @@
 
 Token faltando, inválido ou expirado sempre resulta em HTTP 401.
 """
+import re
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
@@ -41,10 +42,10 @@ async def get_current_user(cred: _CredOpcional) -> str:
 
 async def get_agencia_servico(cred: _CredOpcional) -> int:
     payload = _decodificar_ou_401(cred, "svc", config.TOKEN_SERVICO_TOLERANCIA_SEGUNDOS)
-    sub = str(payload.get("sub", ""))
-    if not sub.startswith("agencia-") or not sub[len("agencia-"):].isdigit():
+    casamento = re.fullmatch(r"agencia-([0-9]{1,3})", str(payload.get("sub", "")))
+    if casamento is None:
         raise HTTPException(status_code=401, detail="Token de serviço sem agência válida.")
-    return int(sub[len("agencia-"):])
+    return int(casamento.group(1))
 
 
 def garantir_posse(conta: dict, usuario: str) -> None:

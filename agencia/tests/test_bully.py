@@ -88,6 +88,17 @@ class RedeBully:
         return [e for e in eventos if tipo is None or e["tipo"] == tipo]
 
 
+def estavel(rede, esperado: dict) -> bool:
+    """A eleição terminou de verdade: todas concordam no líder esperado, na mesma
+    época, sem eleição nem espera por COORDENADOR em andamento e só com a tarefa
+    do heartbeat rodando."""
+    if rede.lideres() != esperado:
+        return False
+    bs = [rede.bully(i) for i in esperado]
+    return (len({b.epoca_lider for b in bs}) == 1
+            and all(not b.estado()["emEleicao"] and len(b._tarefas) == 1 for b in bs))
+
+
 async def aguardar(condicao, timeout: float = 3.0, descricao: str = "condição"):
     limite = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < limite:
@@ -120,10 +131,8 @@ def svc(id_agencia: int) -> dict:
 def test_tres_agencias_subindo_juntas_convergem_para_a_2():
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2}, descricao="todas com líder 2")
-        await asyncio.sleep(0.5)  # a tempestade termina e a época estabiliza
-        assert rede.lideres() == {0: 2, 1: 2, 2: 2}
-        epocas = {rede.bully(i).epoca for i in range(3)}
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
+        epocas = {rede.bully(i).epoca_lider for i in range(3)}
         assert len(epocas) == 1, epocas
         assert rede.eventos(2, "TORNOU_LIDER"), "a 2 registrou TORNOU_LIDER"
         assert rede.eventos(0, "LIDER_ANUNCIADO") and rede.eventos(1, "LIDER_ANUNCIADO")
@@ -138,7 +147,8 @@ def test_subida_em_sequencia_cada_maior_toma_a_lideranca():
         await aguardar(lambda: rede.lideres() == {0: 1, 1: 1}, descricao="1 assume")
         await rede.subir(2)
         await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2}, descricao="2 assume")
-        assert rede.bully(2).epoca == rede.bully(0).epoca == rede.bully(1).epoca >= 3
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}))
+        assert rede.bully(2).epoca_lider == rede.bully(0).epoca_lider == rede.bully(1).epoca_lider >= 3
     rodar(cenario)
 
 
@@ -173,28 +183,29 @@ def test_eleicao_registra_os_eventos_do_roteiro_com_vetor():
 def test_failover_derrubar_a_lider_elege_a_1():
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
-        epoca_antes = rede.bully(0).epoca
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
+        epoca_antes = rede.bully(0).epoca_lider
         await rede.derrubar(2)
         await aguardar(lambda: rede.lideres() == {0: 1, 1: 1}, descricao="0 e 1 concordam na 1")
         detectou = rede.eventos(0, "LIDER_NAO_RESPONDEU") + rede.eventos(1, "LIDER_NAO_RESPONDEU")
         assert detectou and detectou[0]["detalhes"]["liderAtual"] == 2
-        assert rede.bully(0).epoca == rede.bully(1).epoca > epoca_antes
+        assert rede.bully(0).epoca_lider == rede.bully(1).epoca_lider > epoca_antes
     rodar(cenario)
 
 
 def test_agencia_derrubada_volta_e_retoma_a_lideranca_com_epoca_maior():
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         await rede.derrubar(2)
         await aguardar(lambda: rede.lideres() == {0: 1, 1: 1})
-        epoca_da_1 = rede.bully(1).epoca
+        epoca_da_1 = rede.bully(1).epoca_lider
+        maior_no_log_da_2 = max(e["detalhes"]["epoca"] for e in rede.eventos(1, "LIDER_ANUNCIADO"))
         app2 = await rede.subir(2)
         # A época da 2 foi reconstruída do próprio log (não volta a zero).
-        assert app2.state.bully.epoca >= 1
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2}, descricao="2 retoma")
-        assert rede.bully(2).epoca > epoca_da_1
+        assert app2.state.bully.epoca >= maior_no_log_da_2
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="2 retoma")
+        assert rede.bully(2).epoca_lider > epoca_da_1
     rodar(cenario)
 
 
@@ -209,7 +220,7 @@ def test_so_a_0_no_ar_vira_lider_dela_mesma():
 def test_duas_quedas_sobra_a_0_e_ela_assume():
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         await rede.derrubar(2)
         await rede.derrubar(1)
         await aguardar(lambda: rede.lideres() == {0: 0}, descricao="0 assume sozinha")
@@ -220,8 +231,7 @@ def test_heartbeat_bem_sucedido_nao_registra_evento_nem_avanca_o_vetor():
     """Critério de aceite AC-HB: o heartbeat que dá certo não mexe no relógio."""
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
-        await asyncio.sleep(0.5)  # deixa a tempestade terminar
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         antes = {i: (rede.apps[i].state.relogio.atual(), len(rede.eventos(i))) for i in range(3)}
         await asyncio.sleep(1.2)  # cerca de 12 heartbeats de cada agência
         depois = {i: (rede.apps[i].state.relogio.atual(), len(rede.eventos(i))) for i in range(3)}
@@ -250,14 +260,15 @@ def test_ok_sem_coordenador_faz_nova_eleicao():
 def test_coordenador_de_id_menor_e_recusado_e_a_maior_se_reelege():
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         async with rede.cliente(2) as c:
             r = await c.post("/bully/coordenador", headers=svc(1),
                              json={"liderId": 1, "vetorEnvio": [0, 50, 0], "epoca": 999})
         assert r.status_code == 200 and r.json()["aceito"] is False
         assert rede.eventos(2, "COORDENADOR_REJEITADO")
         await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
-        assert rede.bully(2).epoca >= 999  # a 2 se reelege numa época mais nova
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}))
+        assert rede.bully(2).epoca_lider > 999  # a 2 se reelege numa época mais nova que a do anúncio
     rodar(cenario)
 
 
@@ -267,7 +278,7 @@ def test_anuncio_atrasado_de_id_menor_e_ignorado_mas_epoca_nova_e_aceita():
         b0 = rede.bully(0)
         await aguardar(lambda: b0.lider == 0)
         await asyncio.sleep(0.1)
-        b0.lider, b0.epoca = 2, 5  # a 0 conhece a líder 2 na época 5
+        b0.lider, b0.epoca, b0.epoca_lider = 2, 5, 5  # a 0 conhece a líder 2 na época 5
         async with rede.cliente(0) as c:
             r = await c.post("/bully/coordenador", headers=svc(1),
                              json={"liderId": 1, "vetorEnvio": [0, 3, 0], "epoca": 5})
@@ -282,7 +293,7 @@ def test_anuncio_atrasado_de_id_menor_e_ignorado_mas_epoca_nova_e_aceita():
 def test_visao_divergente_e_corrigida_pelo_heartbeat():
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         rede.bully(0).lider = 1  # a 0 ficou com uma visão errada (a 1 está viva e diz 2)
         await aguardar(lambda: rede.eventos(0, "LIDER_DIVERGENTE"), descricao="heartbeat detecta")
         await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
@@ -293,7 +304,7 @@ def test_rede_lenta_acima_do_timeout_parece_queda():
     """Pergunta 6.4-3: a 2 está viva, mas responde depois do timeout."""
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         rede.rot.atraso[_host(2)] = 0.5  # timeout é 0,2 s
         await aguardar(lambda: rede.eventos(0, "LIDER_NAO_RESPONDEU") or rede.eventos(1, "LIDER_NAO_RESPONDEU"),
                        descricao="falso positivo de queda")
@@ -337,7 +348,7 @@ def test_get_lider_e_publico_e_mostra_o_estado():
         async with rede.cliente(0) as c:
             r = await c.get("/bully/lider")
         assert r.status_code == 200
-        assert r.json() == {"idAgencia": 0, "liderAtual": 0, "epoca": rede.bully(0).epoca, "emEleicao": False}
+        assert r.json() == {"idAgencia": 0, "liderAtual": 0, "epoca": rede.bully(0).epoca_lider, "emEleicao": False}
     rodar(cenario)
 
 
@@ -368,15 +379,89 @@ def test_lider_que_congelou_e_volta_nao_fica_lider_dividida():
     descobre uma época mais nova, então a 2 se reelege e todas voltam a concordar."""
     async def cenario(rede):
         await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2})
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), descricao="eleição estável")
         b2 = rede.bully(2)
         congelada = b2._parado
         rede.rot.fora.add(_host(2))           # a 2 some da rede...
         b2._parado = True                     # ...e o heartbeat dela para (processo congelado)
         await aguardar(lambda: rede.bully(0).lider == 1 and rede.bully(1).lider == 1, descricao="1 assume")
+        await aguardar(lambda: not b2._tarefas, descricao="heartbeat antigo da 2 parou")
+        assert b2.lider == 2                  # congelada, ela ainda se acha líder
         rede.rot.fora.discard(_host(2))       # a 2 volta, achando que ainda é a líder
         b2._parado = congelada
         b2._agendar(b2._laco_heartbeat())
-        await aguardar(lambda: rede.lideres() == {0: 2, 1: 2, 2: 2}, timeout=5, descricao="convergem de novo")
-        assert len({rede.bully(i).epoca for i in range(3)}) == 1
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=5, descricao="convergem de novo")
+    rodar(cenario)
+
+
+def test_duas_lideres_na_mesma_epoca_convergem_para_a_maior():
+    """Achado da revisão: 1 e 2 líderes na mesma época, com o anúncio da 2 perdido.
+    A líder 1 vê que a 2 (maior) está viva e chama eleição; todas acabam na 2."""
+    async def cenario(rede):
+        await asyncio.gather(rede.subir(0), rede.subir(1), rede.subir(2))
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}))
+        e = rede.bully(2).epoca_lider
+        for i in (0, 1):
+            rede.bully(i).lider, rede.bully(i).epoca_lider = 1, e  # visão injetada: líder 1, mesma época
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=5, descricao="convergência na 2")
+    rodar(cenario)
+
+
+def test_reanuncio_da_mesma_lider_nao_incrementa_a_epoca():
+    async def cenario(rede):
+        await rede.subir(2)
+        await aguardar(lambda: estavel(rede, {2: 2}))
+        e = rede.bully(2).epoca_lider
+        await rede.subir(0)  # a 0 sobe, faz eleição, a 2 responde e se reanuncia
+        await aguardar(lambda: estavel(rede, {0: 2, 2: 2}))
+        assert rede.bully(2).epoca_lider == rede.bully(0).epoca_lider == e
+    rodar(cenario)
+
+
+def test_anuncio_atrasado_de_lider_morta_com_epoca_velha_e_ignorado():
+    async def cenario(rede):
+        await rede.subir(0)
+        b0 = rede.bully(0)
+        await aguardar(lambda: estavel(rede, {0: 0}))
+        b0.lider, b0.epoca, b0.epoca_lider = 1, 7, 7
+        async with rede.cliente(0) as c:
+            r = await c.post("/bully/coordenador", headers=svc(2),
+                             json={"liderId": 2, "vetorEnvio": [0, 0, 5], "epoca": 6})
+        assert r.json()["aceito"] is False and b0.lider == 1
+    rodar(cenario)
+
+
+def test_resposta_invalida_de_outra_agencia_nao_mata_o_heartbeat():
+    async def cenario(rede):
+        estranha = FastAPI()
+
+        @estranha.get("/bully/lider")
+        async def _lista():
+            return [1, 2]  # JSON que não é um objeto
+
+        @estranha.post("/bully/eleicao")
+        async def _erro():
+            return [1]
+
+        rede.rot.apps[_host(2)] = estranha
+        await rede.subir(1)
+        await aguardar(lambda: rede.eventos(1, "ELEICAO_INICIADA"), descricao="1 elege")
+        await asyncio.sleep(0.5)
+        assert len(rede.bully(1)._tarefas) >= 1  # o heartbeat continua vivo
+    rodar(cenario)
+
+
+def test_token_recusado_faz_backoff_e_nao_entra_em_laco():
+    async def cenario(rede):
+        await rede.subir(2)
+        await aguardar(lambda: estavel(rede, {2: 2}))
+        await asyncio.sleep(0.3)
+
+        def token_errado(i):
+            return jwt.encode({"sub": f"agencia-{i}", "tipo": "svc", "iat": datetime.now(timezone.utc),
+                               "exp": datetime.now(timezone.utc) + timedelta(seconds=60)},
+                              "outro-segredo", algorithm="HS256")
+        await rede.subir(0, emitir_token=token_errado)
+        await asyncio.sleep(1.5)  # 15 heartbeats
+        assert len(rede.eventos(0, "ELEICAO_INICIADA")) <= 4
     rodar(cenario)
