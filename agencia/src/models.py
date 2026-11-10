@@ -6,8 +6,11 @@ erro clássico de ponto flutuante em banco (0.1 + 0.2) sem mudar a interface que
 roteiro espera.
 """
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
+
+from .config import NUMERO_AGENCIAS
 
 
 def reais_para_centavos(valor: float) -> int:
@@ -43,3 +46,26 @@ class TransferenciaIn(BaseModel):
 class LoginIn(BaseModel):
     usuario: str
     senha: str
+
+
+# ---------------------------------------------------------------------------
+# Bully (Sprint 3): mensagens entre agências
+# ---------------------------------------------------------------------------
+# Um vetor do relógio vetorial: exatamente uma posição por agência, inteiros >= 0.
+# StrictInt recusa "1", 1.0 e true. É a mesma validação que o consumidor de
+# créditos faz na mensagem do RabbitMQ.
+ContadorVetor = Annotated[StrictInt, Field(ge=0)]
+Vetor = Annotated[list[ContadorVetor], Field(min_length=NUMERO_AGENCIAS, max_length=NUMERO_AGENCIAS)]
+IdAgencia = Annotated[StrictInt, Field(ge=0, lt=NUMERO_AGENCIAS)]
+
+
+class EleicaoIn(BaseModel):
+    origemId: IdAgencia
+    vetorEnvio: Vetor
+    epoca: Annotated[StrictInt, Field(ge=0)] = 0
+
+
+class CoordenadorIn(BaseModel):
+    liderId: IdAgencia
+    vetorEnvio: Vetor
+    epoca: Annotated[StrictInt, Field(ge=0)] = 0

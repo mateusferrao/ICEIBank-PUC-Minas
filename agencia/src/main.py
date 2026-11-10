@@ -23,6 +23,7 @@ from .routes import registrar_rotas
 from .services.conta_repository import ContaRepository
 from .services.event_log import RegistroEventos
 from .services.idempotencia import Idempotencia
+from .services.bully import TIPOS_BULLY, ServicoBully
 from .services.mensageria import AioPikaBroker
 from .services.vetorial import RelogioVetorial
 
@@ -31,7 +32,11 @@ from .services.vetorial import RelogioVetorial
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
-def criar_app(id_agencia: int | None = None, criar_broker=None) -> FastAPI:
+def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | dict = True) -> FastAPI:
+    """`bully`: True liga a eleição de líder com os valores padrão (3 s / 1 s);
+    False desliga (testes dos Sprints 1 e 2, que não querem HTTP entre agências);
+    um dict passa parâmetros ao ServicoBully (testes do Bully: cliente HTTP falso
+    e tempos curtos)."""
     if id_agencia is None:
         id_agencia = int(os.environ.get("AGENCIA_ID", "0"))
 
@@ -42,8 +47,14 @@ def criar_app(id_agencia: int | None = None, criar_broker=None) -> FastAPI:
     async def lifespan(_app: FastAPI):
         # Conecta ao broker e começa a consumir a fila desta agência.
         await _app.state.broker.iniciar(id_agencia, _app.state.handler_credito)
+        # Bully depois do broker: a eleição inicial e o heartbeat ficam agendados
+        # e começam quando a porta já estiver aberta (ver ServicoBully._subida).
+        if _app.state.bully is not None:
+            await _app.state.bully.iniciar()
         print(f"[Agência {id_agencia}] pronta")
         yield
+        if _app.state.bully is not None:
+            await _app.state.bully.parar()
         await _app.state.broker.fechar()
 
     app = FastAPI(title=f"ICEIBank - Agência {id_agencia}", lifespan=lifespan)
@@ -66,6 +77,19 @@ def criar_app(id_agencia: int | None = None, criar_broker=None) -> FastAPI:
         vetor = evento.get("timestampVetorial")
         if vetor is not None and len(vetor) == config.NUMERO_AGENCIAS:
             app.state.relogio.restaurar(vetor)
+    # Bully (Sprint 3). A época de liderança também é reconstruída do log, para uma
+    # agência que reinicia não anunciar uma época menor que a que as outras já viram.
+    app.state.bully = None
+    if bully:
+        epoca = max(
+            (e.get("detalhes", {}).get("epoca", 0) for e in app.state.registro.ler_eventos()
+             if e.get("tipo") in TIPOS_BULLY and isinstance(e.get("detalhes", {}).get("epoca", 0), int)),
+            default=0,
+        )
+        opcoes = bully if isinstance(bully, dict) else {}
+        app.state.bully = ServicoBully(
+            id_agencia, app.state.relogio, app.state.registro, epoca_inicial=epoca, **opcoes
+        )
     app.state.contas = ContaRepository()
     app.state.idempotencia = Idempotencia()
     # O broker só conecta no lifespan. A fábrica `criar_broker` existe para os

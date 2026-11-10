@@ -27,7 +27,7 @@ def app_agencia(tmp_path, monkeypatch):
     def _criar(id_agencia: int = 0, usuario: str | None = "ana", senha: str = "senha-ana") -> TestClient:
         from tests.fakes import FakeBroker, FakeBus
 
-        client = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(FakeBus())))
+        client = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(FakeBus()), bully=False))
         if usuario is not None:
             autenticar(client, usuario, senha)
         return client
@@ -54,7 +54,7 @@ class Rede:
     def subir(self, id_agencia: int, usuario: str = "ana", senha: str = "senha-ana") -> TestClient:
         from tests.fakes import FakeBroker
 
-        client = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(self.bus)))
+        client = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(self.bus), bully=False))
         client.__enter__()
         self._abertos.append(client)
         autenticar(client, usuario, senha)

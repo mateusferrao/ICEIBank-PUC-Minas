@@ -5,7 +5,7 @@ handler, e a lógica fica em controllers/.
 """
 from fastapi import FastAPI, Request
 
-from .controllers import auth_controller, contas_controller, transferencias_controller
+from .controllers import auth_controller, bully_controller, contas_controller, transferencias_controller
 
 
 async def health(request: Request) -> dict:
@@ -33,3 +33,8 @@ def registrar_rotas(app: FastAPI) -> None:
 
     # Transferências (Parte D)
     app.add_api_route("/transferencias", transferencias_controller.transferir, methods=["POST"])
+
+    # Eleição de líder - Bully (Sprint 3, Partes A e B)
+    app.add_api_route("/bully/eleicao", bully_controller.eleicao, methods=["POST"])
+    app.add_api_route("/bully/coordenador", bully_controller.coordenador, methods=["POST"])
+    app.add_api_route("/bully/lider", bully_controller.lider, methods=["GET"])

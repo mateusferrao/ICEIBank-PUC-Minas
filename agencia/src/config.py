@@ -55,6 +55,22 @@ JWT_ALGORITMO = "HS256"
 # Expiração do token de usuário (em minutos).
 TOKEN_USUARIO_MINUTOS = int(os.environ.get("TOKEN_USUARIO_MINUTOS", "30"))
 
+# Token de serviço (Sprint 3): usado só entre agências, nas mensagens do Bully.
+# Dura pouco porque é gerado a cada mensagem. A tolerância cobre relógios de
+# máquinas levemente diferentes (por exemplo, agências em containers).
+TOKEN_SERVICO_SEGUNDOS = 60
+TOKEN_SERVICO_TOLERANCIA_SEGUNDOS = 10
+
+# ---------------------------------------------------------------------------
+# Eleição de líder - Bully (Sprint 3)
+# ---------------------------------------------------------------------------
+# Os mesmos valores do roteiro: timeout de 1 s e heartbeat a cada 3 s. O atraso
+# inicial espera o uvicorn abrir a porta antes da primeira eleição (o lifespan
+# roda antes do socket estar ouvindo).
+BULLY_TIMEOUT_S = 1.0
+BULLY_HEARTBEAT_S = 3.0
+BULLY_ATRASO_INICIAL_S = 0.5
+
 # Uso Argon2id como único algoritmo de hash de senha (é o que o FastAPI/pwdlib
 # recomenda hoje, resistente a ataque com GPU). Coloco ele direto, sem bcrypt,
 # porque o projeto nunca gera hash antigo.

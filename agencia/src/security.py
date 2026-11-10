@@ -2,6 +2,8 @@
 
 - get_current_user: exige um token de usuário válido e devolve o username.
 - garantir_posse: é a autorização, a operação só vale para o dono da conta.
+- get_agencia_servico: exige um token de serviço (tipo "svc") e devolve o id da
+  agência que mandou a mensagem. Usado nas rotas internas do Bully.
 
 Token faltando, inválido ou expirado sempre resulta em HTTP 401.
 """
@@ -10,6 +12,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from . import config
 from .services import auth_service
 
 # Uso auto_error=False para eu mesmo retornar 401 (o padrão do HTTPBearer é 403
@@ -19,10 +22,12 @@ _bearer = HTTPBearer(auto_error=False)
 _CredOpcional = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
 
 
-def _decodificar_ou_401(cred: HTTPAuthorizationCredentials | None, tipo_esperado: str) -> dict:
+def _decodificar_ou_401(
+    cred: HTTPAuthorizationCredentials | None, tipo_esperado: str, tolerancia_segundos: int = 0
+) -> dict:
     if cred is None:
         raise HTTPException(status_code=401, detail="Token ausente.")
-    payload = auth_service.decodificar_token(cred.credentials)
+    payload = auth_service.decodificar_token(cred.credentials, tolerancia_segundos)
     if payload is None:
         raise HTTPException(status_code=401, detail="Token inválido ou expirado.")
     if payload.get("tipo") != tipo_esperado:
@@ -34,6 +39,14 @@ async def get_current_user(cred: _CredOpcional) -> str:
     return _decodificar_ou_401(cred, "usuario")["sub"]
 
 
+async def get_agencia_servico(cred: _CredOpcional) -> int:
+    payload = _decodificar_ou_401(cred, "svc", config.TOKEN_SERVICO_TOLERANCIA_SEGUNDOS)
+    sub = str(payload.get("sub", ""))
+    if not sub.startswith("agencia-") or not sub[len("agencia-"):].isdigit():
+        raise HTTPException(status_code=401, detail="Token de serviço sem agência válida.")
+    return int(sub[len("agencia-"):])
+
+
 def garantir_posse(conta: dict, usuario: str) -> None:
     if conta.get("dono") != usuario:
         raise HTTPException(
@@ -43,3 +56,4 @@ def garantir_posse(conta: dict, usuario: str) -> None:
 
 
 UsuarioAutenticado = Annotated[str, Depends(get_current_user)]
+AgenciaAutenticada = Annotated[int, Depends(get_agencia_servico)]
