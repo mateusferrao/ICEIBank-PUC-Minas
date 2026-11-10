@@ -76,6 +76,14 @@ BULLY_TIMEOUT_S = float(os.environ.get("BULLY_TIMEOUT_S", "1.0"))
 BULLY_HEARTBEAT_S = float(os.environ.get("BULLY_HEARTBEAT_S", "3.0"))
 BULLY_ATRASO_INICIAL_S = 0.5
 
+# ---------------------------------------------------------------------------
+# Sincronização offline (Sprint 3, Parte E)
+# ---------------------------------------------------------------------------
+# "conta" (padrão, decisão D21): o /sincronizar compara com o vetor da conta.
+# "agencia": compara com o vetor da agência inteira, como no exemplo do roteiro.
+# Serve só para mostrar a diferença na pergunta 9.6-2.
+SYNC_VETOR = os.environ.get("SYNC_VETOR", "conta")
+
 # Uso Argon2id como único algoritmo de hash de senha (é o que o FastAPI/pwdlib
 # recomenda hoje, resistente a ataque com GPU). Coloco ele direto, sem bcrypt,
 # porque o projeto nunca gera hash antigo.

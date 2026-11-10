@@ -100,9 +100,11 @@ def test_erros_do_sincronizar(cliente, app_agencia):
     assert _sync(cliente, 0, "DEPOSITO", -1, v).status_code == 422
     assert _sync(cliente, 0, "DEPOSITO", 0.001, v).status_code == 422
     assert _sync(cliente, 0, "TRANSFERENCIA", 5, v).status_code == 422  # sem idDestino
-    sem_token = app_agencia(0, usuario=None)
-    sem_token.app = cliente.app
+    from fastapi.testclient import TestClient
+    sem_token = TestClient(cliente.app)  # mesma app, sem o cabeçalho Authorization
     assert sem_token.post("/contas/0/sincronizar", json={"tipo": "DEPOSITO", "valor": 1, "vetorConhecido": v}).status_code == 401
+    assert sem_token.get("/contas").status_code == 401
+    assert _sync(cliente, 0, "DEPOSITO", 5, v, idDestino=3).status_code == 422  # idDestino só em transferência
 
 
 def test_conta_de_outro_dono_da_403_sem_vazar_dados(cliente):
@@ -218,3 +220,127 @@ def test_credito_remoto_atualiza_o_vetor_da_conta_de_destino(rede):
     depois = a1.get("/contas/1").json()
     assert depois["saldo"] == 5 and comparar(v1, depois["vetorAtual"]) == "ANTES"
     assert _sync(a1, 1, "DEPOSITO", 1, v1).status_code == 409  # mudou "por fora": crédito recebido
+
+
+
+# ------------------------------------------------- achados da revisão da Fase 2
+def test_chave_com_dois_pontos_e_recusada_e_nao_vaza_resposta_de_outro(cliente):
+    """Revisão: bruno não pode ler a resposta guardada de ana usando a chave interna."""
+    from fastapi.testclient import TestClient
+    _criar(cliente, 0)
+    cliente.post("/contas/0/depositar", json={"valor": 7}, headers={"Idempotency-Key": "k1"})
+    bruno = autenticar(TestClient(cliente.app), "bruno", "senha-bruno")
+    bruno.post("/contas", json={"id": 3, "saldoInicial": 50})
+    bruno.post("/contas", json={"id": 6, "saldoInicial": 0})
+    r = bruno.post("/transferencias", json={"idOrigem": 3, "idDestino": 6, "valor": 1},
+                   headers={"Idempotency-Key": "op:ana:0:k1"})
+    assert r.status_code == 422 and "Ana" not in r.text
+    r = bruno.post("/transferencias", json={"idOrigem": 3, "idDestino": 6, "valor": 1}, headers={"Idempotency-Key": "k1"})
+    assert r.status_code == 200 and "contaOrigem" in r.json() and r.json()["contaOrigem"]["dono"] == "bruno"
+    assert cliente.post("/contas/0/depositar", json={"valor": 1}, headers={"Idempotency-Key": "k9"}).status_code == 200
+
+
+def test_chave_da_ana_usada_pelo_bruno_na_conta_da_ana_da_403(cliente):
+    from fastapi.testclient import TestClient
+    v = _criar(cliente, 0)["vetorAtual"]
+    _sync(cliente, 0, "DEPOSITO", 5, v, "segredo")
+    bruno = autenticar(TestClient(cliente.app), "bruno", "senha-bruno")
+    r = _sync(bruno, 0, "DEPOSITO", 5, v, "segredo")
+    assert r.status_code == 403 and "saldo" not in r.text
+
+
+def test_transferencia_devolve_conta_de_origem_com_vetor_novo(rede):
+    a0 = rede.subir(0)
+    a1 = rede.subir(1, "bruno", "senha-bruno")
+    v = a0.post("/contas", json={"id": 0, "saldoInicial": 100}).json()["vetorAtual"]
+    a0.post("/contas", json={"id": 3, "saldoInicial": 0})
+    a1.post("/contas", json={"id": 1, "saldoInicial": 0})
+    local = a0.post("/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 10}).json()
+    remota = a0.post("/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 10}).json()
+    assert local["contaOrigem"]["saldo"] == 90 and remota["contaOrigem"]["saldo"] == 80
+    assert comparar(v, local["contaOrigem"]["vetorAtual"]) == "ANTES"
+    # o app usa o vetor da resposta e a próxima pendência não dá 409
+    assert _sync(a0, 0, "DEPOSITO", 1, remota["contaOrigem"]["vetorAtual"]).status_code == 200
+    # o crédito local também atualizou o vetor da conta de destino
+    assert comparar(v, a0.get("/contas/3").json()["vetorAtual"]) == "ANTES"
+
+
+def test_estorno_por_broker_fora_devolve_o_vetor_de_antes(rede):
+    a0 = rede.subir(0)
+    v = a0.post("/contas", json={"id": 0, "saldoInicial": 100}).json()["vetorAtual"]
+    rede.bus.publicacao_indisponivel = True
+    r = a0.post("/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 10})
+    assert r.status_code == 503
+    conta = a0.get("/contas/0").json()
+    assert conta["saldo"] == 100 and conta["vetorAtual"] == v
+    assert _sync(a0, 0, "DEPOSITO", 1, v).status_code == 200  # nada mudou para o app
+
+
+def test_conflito_409_nao_fica_guardado_na_chave_e_tem_codigo(cliente):
+    v = _criar(cliente)["vetorAtual"]
+    cliente.post("/contas/0/depositar", json={"valor": 1})
+    r = _sync(cliente, 0, "DEPOSITO", 5, v, "c1")
+    assert r.status_code == 409 and r.json()["codigo"] == "CONFLITO_VETOR"
+    assert _sync(cliente, 0, "DEPOSITO", 5, r.json()["vetorAtual"], "c1").status_code == 200
+
+
+def test_saque_online_reenviado_pela_fila_aplica_uma_vez(cliente):
+    v = _criar(cliente)["vetorAtual"]
+    online = cliente.post("/contas/0/sacar", json={"valor": 30}, headers={"Idempotency-Key": "sq"})
+    assert _sync(cliente, 0, "SAQUE", 30, v, "sq").json() == online.json()
+    assert cliente.get("/contas/0").json()["saldo"] == 70
+
+
+def test_mesma_chave_com_outro_destino_da_422(rede):
+    a0 = rede.subir(0)
+    a0.post("/contas", json={"id": 0, "saldoInicial": 100})
+    a0.post("/contas", json={"id": 3, "saldoInicial": 0})
+    a0.post("/contas", json={"id": 6, "saldoInicial": 0})
+    v = a0.get("/contas/0").json()["vetorAtual"]
+    assert _sync(a0, 0, "TRANSFERENCIA", 5, v, "d", idDestino=3).status_code == 200
+    assert _sync(a0, 0, "TRANSFERENCIA", 5, v, "d", idDestino=6).status_code == 422
+
+
+def test_pergunta_9_6_1_mesmo_saldo_mas_vetor_diferente_da_409(cliente):
+    """Depositar 10 e sacar 10 deixa o saldo igual. Comparando só o saldo o app
+    acharia que nada mudou; o vetor mostra que a conta foi alterada duas vezes."""
+    lido = _criar(cliente, saldo=100)
+    cliente.post("/contas/0/depositar", json={"valor": 10})
+    depois = cliente.post("/contas/0/sacar", json={"valor": 10}).json()
+    assert depois["saldo"] == lido["saldo"]
+    r = _sync(cliente, 0, "SAQUE", 100, lido["vetorAtual"])
+    assert r.status_code == 409 and r.json()["relacao"] == "ANTES"
+
+
+def test_modo_do_roteiro_vetor_da_agencia(cliente, monkeypatch):
+    """SYNC_VETOR=agencia reproduz o exemplo do roteiro: um evento em OUTRA conta
+    já faz a sincronização da conta 0 dar 409."""
+    from src import config
+    monkeypatch.setattr(config, "SYNC_VETOR", "agencia")
+    _criar(cliente, 0)
+    lido = cliente.get("/contas/0").json()["vetorAtual"]
+    assert lido == cliente.get("/health").json()["vetor"]     # GET devolve o vetor da agência
+    _criar(cliente, 3)                                         # outra conta
+    r = _sync(cliente, 0, "DEPOSITO", 1, lido)
+    assert r.status_code == 409
+    r = _sync(cliente, 0, "DEPOSITO", 1, r.json()["vetorAtual"])
+    assert r.status_code == 200
+
+
+def test_422_sem_ecoar_o_valor_e_com_mensagem(cliente):
+    _criar(cliente)
+    r = cliente.post("/contas/0/sacar", content=b'{"valor": NaN}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and "input" not in r.text and "mensagem" in r.json()
+    assert "charset=utf-8" in r.headers["content-type"]
+
+
+def test_erro_500_sai_em_json_com_cors(cliente, monkeypatch):
+    from src.controllers import contas_controller
+
+    async def quebra(*a, **k):
+        raise RuntimeError("falha simulada")
+    monkeypatch.setattr(contas_controller, "_deposito_ou_saque", quebra)
+    _criar(cliente)
+    r = cliente.post("/contas/0/depositar", json={"valor": 1}, headers={"Origin": "http://localhost:5500"})
+    assert r.status_code == 500 and r.json() == {"detail": "Erro interno na agência."}
+    assert r.headers.get("access-control-allow-origin") == "*"

@@ -18,7 +18,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+import traceback
+
+from .respostas import JSONResponseUTF8
 
 from . import config
 from .controllers.creditos_consumer import criar_handler
@@ -60,14 +62,18 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
             await _app.state.bully.parar()
         await _app.state.broker.fechar()
 
-    app = FastAPI(title=f"ICEIBank - Agência {id_agencia}", lifespan=lifespan)
+    # charset=utf-8 explícito: o Windows PowerShell 5.1 (o do roteiro) lê JSON sem
+    # charset como ISO-8859-1 e mostraria "sincronizaÃ§Ã£o".
+    app = FastAPI(title=f"ICEIBank - Agência {id_agencia}", lifespan=lifespan,
+                  default_response_class=JSONResponseUTF8)
 
     # Erro de validação (422) sem ecoar o valor recebido: com {"valor": 1e400} o
     # valor vira inf, e o 422 padrão do FastAPI quebrava ao gerar o JSON (virava 500).
     @app.exception_handler(RequestValidationError)
     async def _validacao(_request, erro: RequestValidationError):
         detalhes = [{k: v for k, v in e.items() if k in ("type", "loc", "msg")} for e in erro.errors()]
-        return JSONResponse(status_code=422, content={"detail": detalhes})
+        resumo = "; ".join(f"{'.'.join(str(x) for x in d['loc'][1:]) or 'corpo'}: {d['msg']}" for d in detalhes)
+        return JSONResponseUTF8(status_code=422, content={"detail": detalhes, "mensagem": f"Dados inválidos ({resumo})."})
 
     # Erro inesperado vira JSON 500. Este middleware é registrado ANTES do CORS, e
     # por isso fica por dentro dele: a resposta 500 sai com o cabeçalho CORS. Sem
@@ -77,9 +83,10 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     async def _erro_interno_em_json(request, call_next):
         try:
             return await call_next(request)
-        except Exception as erro:  # noqa: BLE001
-            print(f"[Agência {id_agencia}] erro interno: {erro!r}")
-            return JSONResponse(status_code=500, content={"detail": "Erro interno na agência."})
+        except Exception:  # noqa: BLE001
+            print(f"[Agência {id_agencia}] erro interno em {request.method} {request.url.path}:")
+            traceback.print_exc()
+            return JSONResponseUTF8(status_code=500, content={"detail": "Erro interno na agência."})
 
     # O frontend é servido de outra porta, então preciso do CORS para o navegador
     # conseguir chamar a API.

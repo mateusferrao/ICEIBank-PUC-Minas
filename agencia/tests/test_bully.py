@@ -274,7 +274,7 @@ def test_coordenador_de_id_menor_e_recusado_e_a_maior_se_reelege():
 
 def test_anuncio_atrasado_de_id_menor_e_ignorado_mas_epoca_nova_e_aceita():
     async def cenario(rede):
-        await rede.subir(0)
+        await rede.subir(0, intervalo_heartbeat=60)  # sem heartbeat no meio da injeção de estado
         b0 = rede.bully(0)
         await aguardar(lambda: b0.lider == 0)
         await asyncio.sleep(0.1)
@@ -420,7 +420,7 @@ def test_reanuncio_da_mesma_lider_nao_incrementa_a_epoca():
 
 def test_anuncio_atrasado_de_lider_morta_com_epoca_velha_e_ignorado():
     async def cenario(rede):
-        await rede.subir(0)
+        await rede.subir(0, intervalo_heartbeat=60)  # sem heartbeat no meio da injeção de estado
         b0 = rede.bully(0)
         await aguardar(lambda: estavel(rede, {0: 0}))
         b0.lider, b0.epoca, b0.epoca_lider = 1, 7, 7

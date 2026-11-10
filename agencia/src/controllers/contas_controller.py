@@ -11,19 +11,19 @@ saldo, uma operação numa conta não é interrompida por outra requisição.
 from typing import Annotated
 
 from fastapi import Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from ..respostas import JSONResponseUTF8 as JSONResponse
 
 from .. import config
 from ..models import (CriarContaIn, SincronizarIn, TransferenciaIn, ValorIn, centavos_para_reais,
                       reais_para_centavos)
 from ..security import UsuarioAutenticado, garantir_posse
-from ..services.idempotencia import Idempotencia
+from ..services.idempotencia import Idempotencia, validar_chave_cliente
 from ..services.vetorial import comparar
 
 ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 
-def conta_para_resposta(conta: dict) -> dict:
+def conta_para_resposta(conta: dict, vetor: list[int] | None = None) -> dict:
     """Monta a versão pública da conta: saldo em reais, sem os campos internos.
 
     `vetorAtual` (Sprint 3) é o vetor do último evento que alterou ESTA conta
@@ -33,7 +33,7 @@ def conta_para_resposta(conta: dict) -> dict:
         "id": conta["id"],
         "nomeAluno": conta.get("nomeAluno"),
         "saldo": centavos_para_reais(conta["saldo_centavos"]),
-        "vetorAtual": list(conta.get("vetor") or [0] * config.NUMERO_AGENCIAS),
+        "vetorAtual": list(vetor if vetor is not None else (conta.get("vetor") or [0] * config.NUMERO_AGENCIAS)),
     }
     if conta.get("dono") is not None:
         resposta["dono"] = conta["dono"]
@@ -47,6 +47,21 @@ def conta_para_resposta(conta: dict) -> dict:
 # (timeout), a mesma chave vai de novo, pelo /depositar ou pelo /sincronizar, e a
 # operação é aplicada uma vez só. A impressão digital (tipo, centavos, destino)
 # não inclui o endpoint nem o vetorConhecido, para valer entre os dois caminhos.
+def _vetor_comparado(estado, conta: dict) -> list[int]:
+    """Vetor que o /sincronizar compara com o vetorConhecido do app.
+
+    Padrão (D21): o vetor da conta. Com SYNC_VETOR=agencia, a agência usa o vetor
+    da agência inteira, exatamente como o exemplo do roteiro (9.3). Esse modo existe
+    só para comparar os dois comportamentos (pergunta 9.6-2)."""
+    if config.SYNC_VETOR == "agencia":
+        return estado.relogio.atual()
+    return list(conta.get("vetor") or [0] * config.NUMERO_AGENCIAS)
+
+
+def _resposta_com_vetor_do_modo(estado, conta: dict) -> dict:
+    return conta_para_resposta(conta, _vetor_comparado(estado, conta) if config.SYNC_VETOR == "agencia" else None)
+
+
 def _chave(usuario: str, id_conta: int, chave: str) -> str:
     return f"op:{usuario}:{id_conta}:{chave}"
 
@@ -63,7 +78,9 @@ def _reenvio(estado, chave: str | None, impressao: tuple) -> dict | None:
     if registro is None:
         return None
     if registro["status"] == Idempotencia.EM_ANDAMENTO:
-        raise HTTPException(status_code=409, detail="Operação com esta chave ainda em andamento.")
+        # 409 que NÃO é conflito de vetor: o app distingue pelo campo `codigo`.
+        return JSONResponse(status_code=409, content={
+            "detail": "Operação com esta chave ainda em andamento.", "codigo": "EM_ANDAMENTO"})
     if registro.get("impressao") != impressao:
         raise HTTPException(status_code=422, detail="Esta Idempotency-Key já foi usada para outra operação.")
     return registro["resposta"]
@@ -124,7 +141,7 @@ async def consultar_saldo(request: Request, id: int, usuario: UsuarioAutenticado
     if conta is None:
         raise HTTPException(status_code=404, detail="Conta não encontrada nesta agência.")
     garantir_posse(conta, usuario)
-    return conta_para_resposta(conta)
+    return _resposta_com_vetor_do_modo(request.app.state, conta)
 
 
 def _obter_minha(estado, id: int, usuario: str) -> dict:
@@ -135,56 +152,47 @@ def _obter_minha(estado, id: int, usuario: str) -> dict:
     return conta
 
 
-def _aplicar_deposito(estado, conta: dict, valor_reais: float, tipo_evento: str, extra: dict) -> None:
-    ts = estado.relogio.evento_local()
-    conta["saldo_centavos"] += reais_para_centavos(valor_reais)
-    conta["vetor"] = ts
-    estado.registro.registrar(tipo_evento, ts, {"id": conta["id"], "valor": valor_reais,
-                                                 "novoSaldo": centavos_para_reais(conta["saldo_centavos"]), **extra})
-
-
-def _aplicar_saque(estado, conta: dict, valor_reais: float, tipo_evento: str, extra: dict) -> None:
+def _aplicar(estado, conta: dict, valor_reais: float, sinal: int) -> tuple[list[int], dict]:
+    """Aplica depósito (sinal=+1) ou saque (-1) e devolve (vetor, detalhes) para o
+    log. Quem chama guarda a chave de idempotência ANTES de gravar no log: se a
+    gravação falhar, um reenvio não aplica a operação de novo."""
     valor_centavos = reais_para_centavos(valor_reais)
-    if conta["saldo_centavos"] < valor_centavos:
+    if sinal < 0 and conta["saldo_centavos"] < valor_centavos:
         raise HTTPException(status_code=400, detail="Saldo insuficiente.")
     ts = estado.relogio.evento_local()
-    conta["saldo_centavos"] -= valor_centavos
+    conta["saldo_centavos"] += sinal * valor_centavos
     conta["vetor"] = ts
-    estado.registro.registrar(tipo_evento, ts, {"id": conta["id"], "valor": valor_reais,
-                                                 "novoSaldo": centavos_para_reais(conta["saldo_centavos"]), **extra})
+    return ts, {"id": conta["id"], "valor": valor_reais, "novoSaldo": centavos_para_reais(conta["saldo_centavos"])}
 
 
-async def depositar(request: Request, id: int, body: ValorIn, usuario: UsuarioAutenticado,
-                    idempotency_key: ChaveIdempotencia = None) -> dict:
+async def _deposito_ou_saque(request: Request, id: int, body: ValorIn, usuario: str,
+                             idempotency_key: str | None, tipo: str):
     estado = request.app.state
+    validar_chave_cliente(idempotency_key)
     conta = _obter_minha(estado, id, usuario)
     chave = _chave(usuario, id, idempotency_key) if idempotency_key else None
-    impressao = _impressao("DEPOSITO", reais_para_centavos(body.valor))
+    impressao = _impressao(tipo, reais_para_centavos(body.valor))
     anterior = _reenvio(estado, chave, impressao)
     if anterior is not None:
         return anterior
     # Sem `await` entre ler e alterar o saldo: nenhuma outra requisição entra no meio.
-    _aplicar_deposito(estado, conta, body.valor, "DEPOSITO", {"idempotencyKey": idempotency_key} if chave else {})
+    ts, detalhes = _aplicar(estado, conta, body.valor, +1 if tipo == "DEPOSITO" else -1)
     resposta = conta_para_resposta(conta)
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
+        detalhes["idempotencyKey"] = idempotency_key
+    estado.registro.registrar(tipo, ts, detalhes)
     return resposta
+
+
+async def depositar(request: Request, id: int, body: ValorIn, usuario: UsuarioAutenticado,
+                    idempotency_key: ChaveIdempotencia = None):
+    return await _deposito_ou_saque(request, id, body, usuario, idempotency_key, "DEPOSITO")
 
 
 async def sacar(request: Request, id: int, body: ValorIn, usuario: UsuarioAutenticado,
-                idempotency_key: ChaveIdempotencia = None) -> dict:
-    estado = request.app.state
-    conta = _obter_minha(estado, id, usuario)
-    chave = _chave(usuario, id, idempotency_key) if idempotency_key else None
-    impressao = _impressao("SAQUE", reais_para_centavos(body.valor))
-    anterior = _reenvio(estado, chave, impressao)
-    if anterior is not None:
-        return anterior
-    _aplicar_saque(estado, conta, body.valor, "SAQUE", {"idempotencyKey": idempotency_key} if chave else {})
-    resposta = conta_para_resposta(conta)
-    if chave:
-        estado.idempotencia.concluir(chave, resposta, impressao)
-    return resposta
+                idempotency_key: ChaveIdempotencia = None):
+    return await _deposito_ou_saque(request, id, body, usuario, idempotency_key, "SAQUE")
 
 
 async def listar_contas(request: Request, usuario: UsuarioAutenticado) -> dict:
@@ -193,7 +201,7 @@ async def listar_contas(request: Request, usuario: UsuarioAutenticado) -> dict:
     Cada agência só conhece a própria partição. O app consulta as 3 e junta."""
     estado = request.app.state
     contas = sorted((c for c in estado.contas.todas() if c.get("dono") == usuario), key=lambda c: c["id"])
-    return {"agencia": estado.id_agencia, "contas": [conta_para_resposta(c) for c in contas]}
+    return {"agencia": estado.id_agencia, "contas": [_resposta_com_vetor_do_modo(estado, c) for c in contas]}
 
 
 async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: UsuarioAutenticado,
@@ -207,6 +215,7 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
     from . import transferencias_controller  # import local: evita ciclo de import
 
     estado = request.app.state
+    validar_chave_cliente(idempotency_key)
     conta = _obter_minha(estado, id, usuario)
     valor_centavos = reais_para_centavos(body.valor)
     chave = _chave(usuario, id, idempotency_key) if idempotency_key else None
@@ -217,8 +226,10 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
 
     if body.tipo == "TRANSFERENCIA" and body.idDestino is None:
         raise HTTPException(status_code=422, detail="Transferência precisa de idDestino.")
+    if body.tipo != "TRANSFERENCIA" and body.idDestino is not None:
+        raise HTTPException(status_code=422, detail="idDestino só vale para transferência.")
 
-    vetor_conta = list(conta.get("vetor") or [0] * config.NUMERO_AGENCIAS)
+    vetor_conta = _vetor_comparado(estado, conta)
     relacao = comparar(body.vetorConhecido, vetor_conta)
     if relacao != "IGUAIS":
         # A conta mudou desde a última leitura do app: não aplica às cegas e devolve
@@ -228,30 +239,36 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
             {"id": id, "tipo": body.tipo, "valor": body.valor, "vetorConhecido": body.vetorConhecido,
              "vetorConta": vetor_conta, "relacao": relacao},
         )
+        # O vetor da resposta é lido DEPOIS de registrar o conflito. No modo do
+        # roteiro (vetor da agência), o próprio registro avança o vetor, e um
+        # vetorAtual lido antes faria o "Reaplicar" dar 409 de novo, para sempre.
+        vetor_resposta = _vetor_comparado(estado, conta)
         return JSONResponse(status_code=409, content={
             "erro": "Conflito detectado: o estado da conta mudou desde a última sincronização do app.",
             "detail": "Conflito: a conta mudou desde a última vez que o app a leu.",
+            "codigo": "CONFLITO_VETOR",
             "relacao": relacao,
             "vetorConhecido": body.vetorConhecido,
-            "vetorAtual": vetor_conta,
-            "contaAtual": conta_para_resposta(conta),
+            "vetorAtual": vetor_resposta,
+            "contaAtual": conta_para_resposta(conta, vetor_resposta),
         })
 
     extra = {"tipo": body.tipo, "idempotencyKey": idempotency_key, "vetorConhecido": body.vetorConhecido}
-    if body.tipo == "DEPOSITO":
-        _aplicar_deposito(estado, conta, body.valor, "SINCRONIZACAO_OFFLINE", extra)
-        resposta = conta_para_resposta(conta)
-    elif body.tipo == "SAQUE":
-        _aplicar_saque(estado, conta, body.valor, "SINCRONIZACAO_OFFLINE", extra)
-        resposta = conta_para_resposta(conta)
-    else:
-        # Transferência (D25): o mesmo caminho do /transferencias (débito local,
-        # crédito local ou mensagem no RabbitMQ para a agência de destino).
-        transferencia = TransferenciaIn(idOrigem=id, idDestino=body.idDestino, valor=body.valor)
-        resultado = await transferencias_controller.transferir_de(estado, transferencia, conta, chave)
-        estado.registro.registrar("SINCRONIZACAO_OFFLINE", estado.relogio.evento_local(),
-                                  {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor})
-        resposta = {**conta_para_resposta(conta), "mensagem": resultado["mensagem"]}
+    if body.tipo in ("DEPOSITO", "SAQUE"):
+        ts, detalhes = _aplicar(estado, conta, body.valor, +1 if body.tipo == "DEPOSITO" else -1)
+        resposta = _resposta_com_vetor_do_modo(estado, conta)
+        if chave:
+            estado.idempotencia.concluir(chave, resposta, impressao)
+        estado.registro.registrar("SINCRONIZACAO_OFFLINE", ts, {**detalhes, **extra})
+        return resposta
+
+    # Transferência (D25): o mesmo caminho do /transferencias (débito local,
+    # crédito local ou mensagem no RabbitMQ para a agência de destino).
+    transferencia = TransferenciaIn(idOrigem=id, idDestino=body.idDestino, valor=body.valor)
+    resultado = await transferencias_controller.transferir_de(estado, transferencia, conta, usuario, chave)
+    resposta = {**resultado["contaOrigem"], "mensagem": resultado["mensagem"]}
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
+    estado.registro.registrar("SINCRONIZACAO_OFFLINE", estado.relogio.evento_local(),
+                              {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor})
     return resposta
