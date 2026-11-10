@@ -1,54 +1,64 @@
 """Sprint 3, Parte C: histórico de lideranças, a partir dos logs das 3 agências.
 
-É o equivalente em Python do historico-lideranca.js do roteiro. Lê os arquivos
-data/eventos-*.jsonl, separa os eventos da eleição de líder (Bully) e imprime duas
-partes:
+Equivalente em Python do historico-lideranca.js do roteiro. Lê os arquivos
+data/eventos-*.jsonl e mostra três blocos:
 
-1. O histórico de eventos de eleição, um por linha.
-2. A linha do tempo de líderes, montada a partir dos TORNOU_LIDER: quem virou
-   líder, a partir de quando e em qual época. Ela é ordenada pela época, não pelo
-   vetor. Dois TORNOU_LIDER de agências diferentes costumam ser concorrentes (por
-   exemplo, a agência que volta e se elege antes de receber qualquer mensagem das
-   outras), e aí o vetor não diz qual veio primeiro. A época cresce a cada nova
-   líder no sistema inteiro, então ela dá a ordem das lideranças.
+1. Histórico de eventos de eleição, ordenado pela hora de parede, como no roteiro.
+   As 3 agências rodam no mesmo PC, com o mesmo relógio, então essa ordem é a que
+   a pessoa vê nos terminais. Como o Sprint 2 mostrou que hora de parede não
+   garante causalidade, o script também confere, com o relógio vetorial, se algum
+   evento aparece antes de outro que o causou e informa quantas "inversões
+   causais" encontrou (o esperado é 0).
+2. Linha do tempo de líderes, a partir dos TORNOU_LIDER, com as quedas
+   (LIDER_NAO_RESPONDEU) no meio. É ordenada pela época de liderança: dois
+   TORNOU_LIDER de agências diferentes podem ser concorrentes, e a época cresce a
+   cada nova liderança no sistema inteiro. Quando a mesma agência se reelege, a
+   linha diz "reeleita".
+3. Resumo, com a "tempestade" da subida separada do resto. É o número pedido na
+   pergunta 7.3: quantas vezes a liderança mudou de mãos e quantas mensagens isso
+   custou.
 
-Duas diferenças em relação ao script do roteiro:
-
-- Ordem. O roteiro ordena pela hora de parede. Aqui o histórico usa a ordem do
-  mesclar_logs.py (soma do vetor primeiro e hora de parede só para desempatar), e
-  a linha do tempo de líderes usa a época (explicado abaixo). O
-  Sprint 2 mostrou que a hora de parede de máquinas diferentes não garante a ordem
-  causal, e o vetor garante: se um evento causou outro, ele vem antes.
-- Mais informação. Os eventos extras deste projeto aparecem no histórico (por
-  exemplo ELEICAO_ENVIADA, COORDENADOR_REJEITADO e LIDER_DIVERGENTE). No fim vem
-  um resumo com a quantidade de eleições iniciadas e de trocas de liderança, que é
-  o número pedido na pergunta 7.3.
+Por padrão, ELEICAO_ENVIADA e COORDENADOR_ENVIADO não aparecem no histórico,
+porque repetem ELEICAO_INICIADA e TORNOU_LIDER. Para ver tudo, use --completo.
 
 Uso:
-    python historico_lideranca.py
+    python historico_lideranca.py [--completo]
 """
+import json
 import os
 import sys
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from mesclar_logs import mesclar
 from src.services.bully import TIPOS_BULLY
+from src.services.vetorial import comparar
 
 _DIR_DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+_FUSO = ZoneInfo(os.environ.get("TZ_HISTORICO", "America/Sao_Paulo"))
+_DE_ENVIO = ("ELEICAO_ENVIADA", "COORDENADOR_ENVIADO")
 
 
 def eventos_de_eleicao(pasta_dados: str = _DIR_DADOS) -> list[dict]:
-    """Eventos do Bully das 3 agências, em ordem causal (a mesma do mesclar_logs)."""
-    return [e for e in mesclar(pasta_dados) if e["tipo"] in TIPOS_BULLY]
+    """Eventos do Bully das 3 agências, ordenados pela hora de parede."""
+    eventos = [e for e in mesclar(pasta_dados) if e["tipo"] in TIPOS_BULLY]
+    return sorted(eventos, key=lambda e: (e["horaParede"], e["agencia"]))
+
+
+def inversoes_causais(eventos: list[dict]) -> int:
+    """Pares em que um evento aparece ANTES de outro que, pelo vetor, o causou."""
+    return sum(
+        1
+        for i in range(len(eventos))
+        for j in range(i + 1, len(eventos))
+        if comparar(eventos[j]["timestampVetorial"], eventos[i]["timestampVetorial"]) == "ANTES"
+    )
 
 
 def linha_do_tempo_de_lideres(eventos: list[dict]) -> list[dict]:
     """Um item por TORNOU_LIDER: {idAgencia, epoca, horaParede}, em ordem de época."""
     itens = [
-        {
-            "idAgencia": e["detalhes"]["idAgencia"],
-            "epoca": e["detalhes"].get("epoca"),
-            "horaParede": e["horaParede"],
-        }
+        {"idAgencia": e["detalhes"]["idAgencia"], "epoca": e["detalhes"].get("epoca"), "horaParede": e["horaParede"]}
         for e in eventos
         if e["tipo"] == "TORNOU_LIDER"
     ]
@@ -61,27 +71,67 @@ def trocas_de_lideranca(lideres: list[dict]) -> int:
     return sum(1 for a, b in zip(lideres, lideres[1:]) if a["idAgencia"] != b["idAgencia"])
 
 
+def tempestade_da_subida(eventos: list[dict]) -> list[dict]:
+    """Eventos da subida, até a primeira queda detectada pelo heartbeat."""
+    fim = next((k for k, e in enumerate(eventos) if e["tipo"] == "LIDER_NAO_RESPONDEU"), len(eventos))
+    return eventos[:fim]
+
+
+def _hora(iso: str) -> str:
+    return datetime.fromisoformat(iso).astimezone(_FUSO).strftime("%H:%M:%S.%f")[:-3]
+
+
+def _linha_de_lideres(eventos: list[dict]) -> list[str]:
+    """Líderes (em ordem de época) com as quedas encaixadas pela hora de parede."""
+    lideres = linha_do_tempo_de_lideres(eventos)
+    quedas = sorted({(e["detalhes"]["liderAtual"], e["horaParede"][:19]) for e in eventos
+                     if e["tipo"] == "LIDER_NAO_RESPONDEU"}, key=lambda q: q[1])
+    linhas, anterior, k = [], None, 0
+    for item in lideres:
+        while k < len(quedas) and quedas[k][1] <= item["horaParede"][:19]:
+            quem = sorted({e["agencia"] for e in eventos if e["tipo"] == "LIDER_NAO_RESPONDEU"
+                           and e["horaParede"][:19] == quedas[k][1]})
+            linhas.append(f"  {_hora(quedas[k][1] + '+00:00')}  queda: {', '.join(quem)} não ouviu a líder {quedas[k][0]}")
+            k += 1
+        reeleita = " (reeleita)" if anterior == item["idAgencia"] else ""
+        linhas.append(f"  {_hora(item['horaParede'])}  Agência {item['idAgencia']} é a líder, época {item['epoca']}{reeleita}")
+        anterior = item["idAgencia"]
+    return linhas
+
+
 def main() -> None:
+    completo = "--completo" in sys.argv
     eventos = eventos_de_eleicao()
     if not eventos:
         print("Nenhum evento de eleição em data/. Suba as agências primeiro.")
         sys.exit(0)
 
-    print("=== Histórico de eventos de eleição ===")
+    print("=== Histórico de eventos de eleição (hora local) ===")
     for e in eventos:
-        print(f"({e['horaParede']}) [{e['agencia']}] {e['tipo']} {e['timestampVetorial']}", e["detalhes"])
+        if not completo and e["tipo"] in _DE_ENVIO:
+            continue
+        detalhes = json.dumps(e["detalhes"], ensure_ascii=False)
+        print(f"{_hora(e['horaParede'])}  {e['agencia']:<10} {e['tipo']:<24} {str(e['timestampVetorial']):<14} {detalhes}")
+    print(f"(inversões causais nesta ordem: {inversoes_causais(eventos)})")
+
+    print("\n=== Linha do tempo de líderes ===")
+    for linha in _linha_de_lideres(eventos):
+        print(linha)
 
     lideres = linha_do_tempo_de_lideres(eventos)
-    print("\n=== Linha do tempo de líderes ===")
-    for item in lideres:
-        print(f"A partir de {item['horaParede']}: Agência {item['idAgencia']} é a líder (época {item['epoca']})")
-
-    iniciadas = sum(1 for e in eventos if e["tipo"] == "ELEICAO_INICIADA")
-    quedas = sum(1 for e in eventos if e["tipo"] == "LIDER_NAO_RESPONDEU")
+    subida = tempestade_da_subida(eventos)
+    lideres_subida = linha_do_tempo_de_lideres(subida)
+    msgs_subida = sum(len(e["detalhes"].get("para", [])) for e in subida if e["tipo"] in _DE_ENVIO)
     print("\n=== Resumo ===")
-    print(f"Eleições iniciadas: {iniciadas}")
-    print(f"TORNOU_LIDER: {len(lideres)} (trocas de agência líder: {trocas_de_lideranca(lideres)})")
-    print(f"Quedas de líder detectadas pelo heartbeat (LIDER_NAO_RESPONDEU): {quedas}")
+    if subida:
+        duracao = (datetime.fromisoformat(subida[-1]["horaParede"])
+                   - datetime.fromisoformat(subida[0]["horaParede"])).total_seconds()
+        print(f"Tempestade da subida: {sum(1 for e in subida if e['tipo'] == 'ELEICAO_INICIADA')} eleições iniciadas, "
+              f"{len(lideres_subida)} TORNOU_LIDER, {trocas_de_lideranca(lideres_subida)} troca(s) de líder, "
+              f"{msgs_subida} mensagens HTTP (ELEICAO/COORDENADOR), {duracao:.2f} s do primeiro ao último evento")
+    print(f"Total: {sum(1 for e in eventos if e['tipo'] == 'ELEICAO_INICIADA')} eleições iniciadas, "
+          f"{len(lideres)} TORNOU_LIDER, {trocas_de_lideranca(lideres)} troca(s) de agência líder, "
+          f"{sum(1 for e in eventos if e['tipo'] == 'LIDER_NAO_RESPONDEU')} quedas detectadas pelo heartbeat")
     if lideres:
         print(f"Líder mais recente: Agência {lideres[-1]['idAgencia']} (época {lideres[-1]['epoca']})")
 

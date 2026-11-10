@@ -30,13 +30,28 @@ def test_reconstroi_lider_inicial_queda_e_nova_lider(tmp_path):
     assert hl.trocas_de_lideranca(lideres) == 1
 
 
-def test_ordem_segue_o_vetor_mesmo_com_relogio_de_parede_adiantado(tmp_path):
-    # A agência 2 tem o relógio físico adiantado: a hora de parede dela é maior,
-    # mas o vetor mostra que o TORNOU_LIDER dela veio antes do anúncio na 0.
+def test_historico_em_ordem_de_hora_de_parede_e_conta_inversoes_causais(tmp_path):
+    # A agência 2 tem o relógio físico adiantado: pela hora de parede, o anúncio na
+    # 0 aparece antes do TORNOU_LIDER que o causou. A ordem segue o roteiro (hora
+    # de parede), e a inversão é detectada pelo vetor.
     _escrever(tmp_path, 2, [("TORNOU_LIDER", [0, 0, 2], "2026-11-10T10:05:00+00:00", {"idAgencia": 2, "epoca": 1})])
     _escrever(tmp_path, 0, [("LIDER_ANUNCIADO", [1, 0, 3], "2026-11-10T10:00:00+00:00", {"liderId": 2, "agencia": 0})])
-    tipos = [e["tipo"] for e in hl.eventos_de_eleicao(str(tmp_path))]
-    assert tipos == ["TORNOU_LIDER", "LIDER_ANUNCIADO"]
+    eventos = hl.eventos_de_eleicao(str(tmp_path))
+    assert [e["tipo"] for e in eventos] == ["LIDER_ANUNCIADO", "TORNOU_LIDER"]
+    assert hl.inversoes_causais(eventos) == 1
+
+
+def test_tempestade_vai_ate_a_primeira_queda(tmp_path):
+    _escrever(tmp_path, 1, [
+        ("TORNOU_LIDER", [0, 1, 0], "2026-11-10T10:00:00+00:00", {"idAgencia": 1, "epoca": 1}),
+        ("LIDER_ANUNCIADO", [0, 2, 2], "2026-11-10T10:00:01+00:00", {"liderId": 2, "agencia": 1, "epoca": 2}),
+        ("LIDER_NAO_RESPONDEU", [0, 3, 2], "2026-11-10T10:05:00+00:00", {"liderAtual": 2, "agencia": 1}),
+        ("TORNOU_LIDER", [0, 4, 2], "2026-11-10T10:05:01+00:00", {"idAgencia": 1, "epoca": 3}),
+    ])
+    _escrever(tmp_path, 2, [("TORNOU_LIDER", [0, 0, 1], "2026-11-10T10:00:00.500000+00:00", {"idAgencia": 2, "epoca": 2})])
+    subida = hl.tempestade_da_subida(hl.eventos_de_eleicao(str(tmp_path)))
+    assert [l["idAgencia"] for l in hl.linha_do_tempo_de_lideres(subida)] == [1, 2]
+    assert hl.trocas_de_lideranca(hl.linha_do_tempo_de_lideres(subida)) == 1
 
 
 def test_mesma_agencia_reeleita_nao_conta_como_troca():
