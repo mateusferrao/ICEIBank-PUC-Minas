@@ -1,6 +1,6 @@
 # E2E de regressão dos Sprints 1 e 2
 
-Execução real em 10/11/2026 11:53:02 até 11:53:27 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
+Execução real em 10/11/2026 12:10:37 até 12:11:03 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
 
 **Resultado: 38/38 verificações OK.**
 
@@ -25,24 +25,24 @@ Execução real em 10/11/2026 11:53:02 até 11:53:27 (America/Sao_Paulo), no con
 | 17 | saques de 0,10 e 0,20 -> 124,90 e 124,70 (sem erro de ponto flutuante) | OK | {"id":0,"nomeAluno":"Ana","saldo":124.9,"vetorAtual":[8,5,3],"dono":"ana"} {"id":0,"nomeAluno":"Ana","saldo":124.7,"vetorAtual":[9,5,3],"dono":"ana"} |
 | 18 | saque acima do saldo -> 400 'Saldo insuficiente.' | OK |  |
 | 19 | depósito negativo -> 422 | OK |  |
-| 20 | transferência local 0->3 (mesma agência) | OK | {"mensagem":"Transferência concluída (mesma agência)."} |
+| 20 | transferência local 0->3 (mesma agência) | OK | {"mensagem":"Transferência concluída (mesma agência).","contaOrigem":{"id":0,"nomeAluno":"Ana","saldo":104.7,"vetorAtual":[10,5,3],"dono":"ana"}} |
 | 21 | reenvio da transferência local com a mesma chave não transfere de novo | OK | 104.7 / 70.0 |
-| 22 | destino local inexistente -> 404, débito estornado e TRANSFERENCIA_ESTORNADA no log | OK |  |
+| 22 | destino local inexistente -> 404 sem débito (Sprint 3: conferido antes de debitar; no Sprint 2 havia débito + estorno) | OK |  |
 | 23 | transferência acima do saldo -> 400 | OK |  |
 | 24 | origem == destino -> 400 | OK |  |
 | 25 | transferência 0->1 entre agências publicada (200) | OK | Transferência publicada para a agência de destino (entrega assíncrona). |
 | 26 | crédito assíncrono aplicado: conta 1 = 40 | OK |  |
 | 27 | reenvio com a mesma Idempotency-Key devolve a mesma resposta e não debita de novo | OK |  |
-| 28 | vetor do crédito na agência 1 é posterior ao do débito na agência 0 (causalidade) | OK | débito [15, 5, 3] -> crédito [16, 9, 3] |
-| 29 | extrato da conta 0 traz eventos com timestampVetorial | OK | 10 eventos |
+| 28 | vetor do crédito na agência 1 é posterior ao do débito na agência 0 (causalidade) | OK | débito [13, 5, 3] -> crédito [14, 9, 3] |
+| 29 | extrato da conta 0 traz eventos com timestampVetorial | OK | 8 eventos |
 | 30 | agência 1 fora do ar: transferência 0->4 ainda responde 200 | OK |  |
 | 31 | ver_filas.py mostra 1 mensagem retida em fila-agencia-1 | OK | fila-agencia-1                      1                0             0 |
-| 32 | agência 1 reiniciada reconstrói o relógio do log (vetor não volta a zero) | OK | [16, 9, 3] -> [19, 10, 3] |
+| 32 | agência 1 reiniciada reconstrói o relógio do log (vetor não volta a zero) | OK | [14, 9, 3] -> [17, 10, 3] |
 | 33 | agência 1 volta sem a conta 4 (memória) e a mensagem vai para a DLQ | OK |  |
 | 34 | 3 tentativas (CREDITO_REMOTO_FALHOU) antes da DLQ | OK | 3 |
 | 35 | fila-agencia-1.dlq com 1 mensagem | OK | fila-agencia-1.dlq                  1                0             0 |
 | 36 | mesclar_logs.py: 1 par causal débito->crédito (o 0->1; o 0->4 foi para a DLQ) com o messageId certo | OK | Pares CAUSAIS debito -> credito entre agencias (1) |
-| 37 | mesclar_logs.py lista a seção de pares concorrentes | OK | Pares de eventos CONCORRENTES entre agencias diferentes (82) |
+| 37 | mesclar_logs.py lista a seção de pares concorrentes | OK | Pares de eventos CONCORRENTES entre agencias diferentes (76) |
 | 38 | conciliação: conta 0 = 100+25-0,1-0,2-20-30-5 = 69,70 (o débito do 0->4 não volta: dívida do Sprint 2); conta 3 = 50+20 = 70; contas 1 e 4 não existem mais depois do reinício da agência 1 (contas em memória; a conta 1 tinha 10+30 = 40, conferido antes do reinício) | OK | {0: 69.7, 3: 70.0, 1: None, 4: None} |
 
 ## Observações e medições

@@ -34,12 +34,12 @@ emulador.
 | G2 | App **obrigatoriamente em Flutter**, sem código de exemplo | 2.2, 8, 10 | 3–4 | [ ] |
 | G3 | O app é um cliente a mais: backend (3 agências + RabbitMQ) e frontend web continuam funcionando | 4 | todas | [ ] |
 | G4 | Estrutura: pasta `app_mobile/` (Flutter) e `evidencias/sprint3/` | 4.1 | 0, 3 | [ ] |
-| G5 | Equivalentes Python dos arquivos do roteiro: `services/bully.py`, `historico_lideranca.py`, comparação de vetores reaproveitando `vetorial.comparar()`, `obterVetorAtual` = `RelogioVetorial.atual()` | 4.1, 9.1, 9.2 | 1–2 | [ ] |
+| G5 | Equivalentes Python dos arquivos do roteiro: `bullyService.js` → `agencia/src/services/bully.py`; `historico-lideranca.js` → `agencia/historico_lideranca.py`; `compararVetores.js` → `comparar()` em `agencia/src/services/vetorial.py` (já existia no Sprint 2); `obterVetorAtual` → `RelogioVetorial.atual()` (mesmo arquivo); `/sincronizar` → `sincronizar()` em `agencia/src/controllers/contas_controller.py` | 4.1, 9.1, 9.2 | 1–2 | [x] |
 | G6 | Mesmo OFFSET de portas (já no `config.py`); o app também respeita OFFSET | 4.3 | 3 | [ ] |
 | G7 | Commits pequenos e incrementais **ao longo das 3 semanas**, com as mensagens sugeridas em cada parte. Risco: commits feitos pela IA concentrados em poucos dias; o histórico do Sprint 2 já caiu todo em 05/10/2026, e o Sprint 1 avaliava "histórico incremental ao longo do sprint". Mitigação: commits pequenos por parte e push ao fim de cada fase; os ajustes do aluno no Android e os prints oficiais ficam como commits dele | 4.4 | todas | [ ] |
 | G8 | Uso de IA **declarado** na entrega, e o aluno capaz de explicar e defender cada trecho (`docs/sprint3/DEFESA.md`) | cabeçalho | 6 | [ ] |
 | G9 | Ambiente de referência do aluno: Windows + PowerShell, `flutter doctor` sem erros críticos, emulador Android ou dispositivo físico | 4 | 6 | PENDENTE-ANDROID |
-| G10 | Regressão: tudo dos Sprints 1 e 2 segue funcionando (JWT, posse, partição, mensageria, DLQ, idempotência, `mesclar_logs.py`, frontend). Verificado a cada fase; o `demo-sprint2.ps1` sobe as agências com `BULLY=0` | — | todas | [~] Fases 0 e 1 ok |
+| G10 | Regressão: tudo dos Sprints 1 e 2 segue funcionando (JWT, posse, partição, mensageria, DLQ, idempotência, `mesclar_logs.py`, frontend). Verificado a cada fase; o `demo-sprint2.ps1` sobe as agências com `BULLY=0` | — | todas | [~] Fases 0, 1 e 2 ok |
 
 ## NG — O que o sprint deliberadamente NÃO resolve (não implementar)
 
@@ -104,17 +104,17 @@ emulador.
 
 | ID | Requisito | Fase | Status |
 |---|---|---|---|
-| E1 | `GET /contas/{id}` devolve `vetorAtual` | 2 | [ ] |
-| E2 | `POST /contas/{id}/sincronizar {tipo: DEPOSITO\|SAQUE, valor, vetorConhecido}` | 2 | [ ] |
-| E3 | Vetor conhecido ≠ vetor atual → **409** `{erro, vetorConhecido, vetorAtual, contaAtual}` (decisão D21: o vetor comparado é o **da conta**) | 2 | [ ] |
-| E4 | Iguais → aplica e registra `SINCRONIZACAO_OFFLINE` | 2 | [ ] |
-| E5 | Saque sem saldo → 400; conta inexistente → 404; tipo inválido → **422** (desvio: o roteiro usa 400; aqui a validação do corpo é a do FastAPI/Pydantic, que responde 422 como em todo o resto da API) | 2 | [ ] |
-| E6 | Transferência no `/sincronizar` (9.3: "estender para transferências fica por sua conta"): **implementada no backend** (D25), comparando o vetor da conta de origem; no app, transferência sem conexão mostra "requer conexão" (D8) | 2 | [ ] |
-| E8 | `/sincronizar` com JWT + posse (D5): 401 sem token ou com token inválido; 403 para conta de outro dono (desvio: o exemplo do roteiro não tem autenticação) | 2 | [ ] |
-| E9 | `Idempotency-Key` em `/depositar`, `/sacar` e `/sincronizar`, num registro compartilhado (D6, D22); reenvio devolve a resposta original; mesma chave com outra operação → 422 | 2 | [ ] |
-| E10 | `vetorAtual` = **vetor da conta** (D21) em toda resposta de conta (criar, consultar, depositar, sacar, sincronizar, `GET /contas`) e no 409; o vetor da agência inteira continua no `/health` | 2 | [ ] |
-| E11 | `GET /contas`: contas do dono do token nesta agência, com `vetorAtual` (D15) | 2 | [ ] |
-| E7 | Tarefa 9.5 completa: saldo com vetor → depósito direto → sync com vetor antigo = 409 → sync com o `vetorAtual` do 409 = sucesso (os comandos PowerShell precisam do cabeçalho `Authorization: Bearer`, por causa de E8) | 2 | [ ] |
+| E1 | `GET /contas/{id}` devolve `vetorAtual` | 2 | [x] (e2e/fase2-sync.md) |
+| E2 | `POST /contas/{id}/sincronizar {tipo: DEPOSITO\|SAQUE, valor, vetorConhecido}` | 2 | [x] (e2e/fase2-sync.md) |
+| E3 | Vetor conhecido ≠ vetor atual → **409** `{erro, vetorConhecido, vetorAtual, contaAtual}` (decisão D21: o vetor comparado é o **da conta**) | 2 | [x] (e2e/fase2-sync.md) |
+| E4 | Iguais → aplica e registra `SINCRONIZACAO_OFFLINE`. Conflito → registra `SINCRONIZACAO_CONFLITO` (avança o relógio da agência, não o vetor da conta) e o 409 traz também `codigo`, `relacao` e `detail` (D29) | 2 | [x] (e2e/fase2-sync.md) |
+| E5 | Saque sem saldo → 400; conta inexistente → 404; tipo inválido → **422** (desvio: o roteiro usa 400; aqui a validação do corpo é a do FastAPI/Pydantic, que responde 422 como em todo o resto da API) | 2 | [x] (e2e/fase2-sync.md) |
+| E6 | Transferência no `/sincronizar` (9.3: "estender para transferências fica por sua conta"): **implementada no backend** (D25), comparando o vetor da conta de origem; no app, transferência sem conexão mostra "requer conexão" (D8) | 2 | [x] (e2e/fase2-sync.md) |
+| E8 | `/sincronizar` com JWT + posse (D5): 401 sem token ou com token inválido; 403 para conta de outro dono (desvio: o exemplo do roteiro não tem autenticação) | 2 | [x] (e2e/fase2-sync.md) |
+| E9 | `Idempotency-Key` em `/depositar`, `/sacar` e `/sincronizar`, num registro compartilhado (D6, D22); reenvio devolve a resposta original; mesma chave com outra operação → 422 | 2 | [x] (e2e/fase2-sync.md) |
+| E10 | `vetorAtual` = **vetor da conta** (D21) em toda resposta de conta (criar, consultar, depositar, sacar, sincronizar, `GET /contas`) e no 409; o vetor da agência inteira continua no `/health` | 2 | [x] (e2e/fase2-sync.md) |
+| E11 | `GET /contas`: contas do dono do token nesta agência, com `vetorAtual` (D15) | 2 | [x] (e2e/fase2-sync.md) |
+| E7 | Tarefa 9.5 completa: saldo com vetor → depósito direto → sync com vetor antigo = 409 → sync com o `vetorAtual` do 409 = sucesso (os comandos PowerShell precisam do cabeçalho `Authorization: Bearer`, por causa de E8) | 2 | [x] (e2e/fase2-sync.md) |
 
 ## F — App offline-first (seção 10)
 
@@ -189,11 +189,11 @@ aluno refazer tudo no Windows e no emulador.
 
 | ID | Mensagem | Conteúdo do commit (o `git add` do roteiro) | Seção | Status |
 |---|---|---|---|---|
-| CM1 | `feat(bully): implementa mensagens de eleicao e coordenador` | serviço Bully, rotas, integração + EV1 | 5.4 | [ ] |
+| CM1 | `feat(bully): implementa mensagens de eleicao e coordenador` | serviço Bully, rotas, integração + EV1 (evidência na Fase 6) | 5.4 | [~] (junto com CM2) |
 | CM2 | `feat(bully): adiciona heartbeat e failover automatico` | heartbeat + EV2. Ressalva: o heartbeat ficou na mesma classe da eleição, então CM1 e CM2 viraram um único commit com as duas mensagens no corpo; separá-los exigiria reescrever o código só para o histórico | 6.3 | [~] |
-| CM3 | `feat(observabilidade): adiciona historico de liderancas` | `historico_lideranca.py` + EV3 | 7.2 | [ ] |
+| CM3 | `feat(observabilidade): adiciona historico de liderancas` | `historico_lideranca.py` + EV3 (evidência na Fase 6) | 7.2 | [x] (adaa788) |
 | CM4 | `feat(mobile): implementa app Flutter com painel de lideranca` | `app_mobile` + EV4, EV5 | 8.2 | [ ] |
-| CM5 | `feat(offline-first): adiciona endpoint de sincronizacao com deteccao de conflito via vetor` | `agencia/src` + EV6 | 9.5 | [ ] |
+| CM5 | `feat(offline-first): adiciona endpoint de sincronizacao com deteccao de conflito via vetor` | `agencia/src` + EV6. Ressalva: o commit a09b98f tem só o código; os prints oficiais saem todos do `demo-sprint3.ps1` na Fase 6 e entram num commit de evidências | 9.5 | [~] |
 | CM6 | `feat(mobile): implementa modo offline-first com fila de sincronizacao` | `app_mobile` + EV7, EV8 | 10.2 | [ ] |
 | CM7 | `feat(extra): ...` (commit próprio da funcionalidade adicional) | código + X4 + RESPOSTAS | 2.1 | [ ] |
 

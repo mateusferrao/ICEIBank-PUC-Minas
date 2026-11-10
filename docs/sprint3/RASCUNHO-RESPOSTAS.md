@@ -156,3 +156,78 @@ Esse período foi de 1,5 a 2 s na subida, contado desde o lançamento dos proces
 Um cliente que consulte a líder nesse intervalo pode receber respostas diferentes
 de agências diferentes, e é esse caso que o painel do app precisa tratar (pergunta
 8.3-2).
+
+## Parte E - Sincronização no backend (seção 9.6)
+
+Os números vêm de `docs/sprint3/e2e/fase2-sync.md`, uma execução real com as 3
+agências e o RabbitMQ.
+
+**1. Por que comparar o vetor e não só o saldo?**
+
+Porque o saldo pode voltar ao mesmo valor depois de mudar. No E2E, a conta 0 tinha
+R$ 110,00 quando o app a leu. Em seguida houve um depósito de 10 e um saque de 10,
+e o saldo continuou R$ 110,00. Comparando só o saldo, o app acharia que nada mudou
+e aplicaria a operação pendente em cima de um histórico que ele não conhece.
+
+O vetor da conta foi de `[18, 11, 8]` para `[20, 11, 8]`: duas posições a mais,
+uma por alteração. O sync com o vetor antigo recebeu 409 (relação `ANTES`).
+
+O vetor detecta **que houve alteração** (quantas e de qual agência), não só o
+resultado final. Além disso, `comparar` diz se o vetor do app é ANTES (a conta
+andou), DEPOIS (o app tem um vetor "do futuro", algo errado) ou CONCORRENTES. A
+resposta do 409 traz essa relação no campo `relacao`.
+
+**2. A simplificação do vetor por agência: por que existe, e o que é preciso para fazer por conta?**
+
+Ela existe porque o relógio vetorial pertence ao **processo da agência**, não à
+conta. Qualquer evento da agência avança o vetor, e por isso o exemplo do roteiro
+recusa a sincronização mesmo quando a conta do app nem foi tocada.
+
+O projeto mantém o modo do roteiro ligável (`SYNC_VETOR=agencia`, decisão D30),
+então medimos com chamadas HTTP reais. Para cada causa sem relação nenhuma com a
+conta 0, o app sincronizou um depósito na conta 0 usando o vetor que tinha lido
+antes:
+
+| Causa (nada a ver com a conta 0) | Vetor da agência (roteiro) | Vetor da conta (nosso) |
+|---|---|---|
+| criar outra conta na agência 0 | 409 | 200 |
+| depósito em outra conta, da mesma dona | 409 | 200 |
+| crédito em outra conta vindo da agência 1 pelo RabbitMQ | 409 | 200 |
+| eleição de líder (a 2 cai e volta) | 409 | 200 |
+
+Num banco de verdade, com milhares de contas por agência, o modo do roteiro daria
+409 em quase toda sincronização. Na tarefa 9.5, o próprio depósito direto já muda a
+conta, então os dois modos dão o mesmo resultado: 409 e depois sucesso com o vetor
+devolvido.
+
+Para fazer por conta, que foi o que implementamos (D21):
+- cada conta guarda o vetor do **último evento que a alterou**;
+- **todo** caminho que muda saldo precisa carimbar a conta: criar, depositar, sacar,
+  sincronizar, débito e crédito de transferência local, crédito remoto do RabbitMQ
+  e estorno;
+- o GET e todas as respostas de conta devolvem esse vetor;
+- o `/sincronizar` compara com ele.
+
+Esquecer um desses caminhos é o risco: a conta mudaria sem o vetor mudar, e um
+sync antigo passaria. Por isso há um teste para cada caminho.
+
+Na prática, comparar "igual ou diferente" por conta funciona como um número de
+versão (controle de concorrência otimista, como um ETag). O vetor guarda mais
+informação: qual agência causou a mudança e a relação causal. Um passo além seria
+aplicar sem 409 as operações que comutam, por exemplo dois depósitos, e só recusar
+saques que dependem do saldo.
+
+**3. O que o app deve fazer com o 409?**
+
+Decisão D12, implementada na Parte F: **perguntar à pessoa usuária**. O app:
+- marca a pendência como "em conflito", com aviso visível;
+- atualiza o cache com o saldo e o vetor reais, que vêm em `contaAtual` e `vetorAtual`;
+- mostra "saldo real agora: X; sua operação: depósito de Y";
+- oferece duas opções: **Reaplicar**, que reenvia com o vetor novo, e **Descartar**.
+
+Descartar automaticamente perde a intenção da pessoa sem ela saber. Reaplicar
+automaticamente aplica dinheiro sem ela rever a situação. Num banco, um saque
+reaplicado às cegas sobre um saldo que mudou é exatamente o erro que a detecção de
+conflito existe para evitar. Um 400 no sync (por exemplo, saldo insuficiente) não
+é conflito: a pendência vai para "erro", com a mensagem da agência, e não é
+retentada.

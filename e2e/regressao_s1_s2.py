@@ -43,6 +43,7 @@ from cluster import AGENCIA, PYTHON, RABBITMQ_URL, RAIZ, Cluster, Relatorio, esp
 
 sys.path.insert(0, str(AGENCIA))
 from src.config import JWT_SECRET  # noqa: E402  (o mesmo segredo que as agências usam)
+from src.controllers.transferencias_controller import _id_mensagem  # noqa: E402
 
 
 def login(i: int, usuario: str, senha: str) -> str:
@@ -162,9 +163,10 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     rel.checar("reenvio da transferência local com a mesma chave não transfere de novo",
                saldo(0, 0, ana) == 104.7 and saldo(0, 3, ana) == 70, f"{saldo(0, 0, ana)} / {saldo(0, 3, ana)}")
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 9, "valor": 5}, headers=h(ana))
-    estornos = [e for e in eventos(0) if e["tipo"] == "TRANSFERENCIA_ESTORNADA" and e["detalhes"]["idDestino"] == 9]
-    rel.checar("destino local inexistente -> 404, débito estornado e TRANSFERENCIA_ESTORNADA no log",
-               r.status_code == 404 and saldo(0, 0, ana) == 104.7 and len(estornos) == 1)
+    debitos = [e for e in eventos(0) if e["tipo"] == "TRANSFERENCIA_DEBITO" and e["detalhes"]["idDestino"] == 9]
+    rel.checar("destino local inexistente -> 404 sem débito (Sprint 3: conferido antes de debitar; "
+               "no Sprint 2 havia débito + estorno)",
+               r.status_code == 404 and saldo(0, 0, ana) == 104.7 and not debitos)
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 9999}, headers=h(ana))
     rel.checar("transferência acima do saldo -> 400", r.status_code == 400)
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 0, "valor": 1}, headers=h(ana))
@@ -182,7 +184,10 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     time.sleep(1)
     rel.checar("reenvio com a mesma Idempotency-Key devolve a mesma resposta e não debita de novo",
                r2.json() == r1.json() and saldo(0, 0, ana) == 74.7 and saldo(1, 1, bruno) == 40)
-    debito = next(e for e in eventos(0) if e["tipo"] == "TRANSFERENCIA_DEBITO" and e["detalhes"]["messageId"] == chave)
+    # Sprint 3: o messageId é derivado da chave e do usuário (a mesma chave usada
+    # por duas pessoas não colide no consumidor).
+    mid = _id_mensagem("ana", chave)
+    debito = next(e for e in eventos(0) if e["tipo"] == "TRANSFERENCIA_DEBITO" and e["detalhes"]["messageId"] == mid)
     credito = next((e for e in eventos(1) if e["tipo"] == "TRANSFERENCIA_CREDITO_REMOTO"), None)
     rel.checar("vetor do crédito na agência 1 é posterior ao do débito na agência 0 (causalidade)",
                credito is not None and all(a <= b for a, b in zip(debito["timestampVetorial"], credito["timestampVetorial"])),
@@ -217,7 +222,7 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     causais = re.search(r"Pares CAUSAIS .*\((\d+)\)", m.stdout)
     concorrentes = re.search(r"Pares de eventos CONCORRENTES .*\((\d+)\)", m.stdout)
     rel.checar("mesclar_logs.py: 1 par causal débito->crédito (o 0->1; o 0->4 foi para a DLQ) com o messageId certo",
-               m.returncode == 0 and causais and causais.group(1) == "1" and chave in m.stdout,
+               m.returncode == 0 and causais and causais.group(1) == "1" and mid in m.stdout,
                causais.group(0) if causais else m.stderr[-200:])
     rel.checar("mesclar_logs.py lista a seção de pares concorrentes", bool(concorrentes),
                concorrentes.group(0) if concorrentes else "")

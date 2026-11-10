@@ -1,8 +1,8 @@
 # E2E da Fase 2: sincronização offline-first no backend (agências reais)
 
-Execução real em 10/11/2026 11:52:50 até 11:53:02 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
+Execução real em 10/11/2026 12:07:05 até 12:07:41 (America/Sao_Paulo), no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.
 
-**Resultado: 15/15 verificações OK.**
+**Resultado: 19/19 verificações OK.**
 
 | # | Verificação | Resultado | Detalhe |
 |---|---|---|---|
@@ -10,59 +10,93 @@ Execução real em 10/11/2026 11:52:50 até 11:53:02 (America/Sao_Paulo), no con
 | 2 | 9.5 passo 3: sincronizar com o vetor antigo devolve 409 com erro, vetorConhecido, vetorAtual e contaAtual | OK |  |
 | 3 | 9.5 passo 5: sincronizar com o vetorAtual do 409 aplica; saldo final 100 + 10 + 25 = 135 | OK | 135.0 |
 | 4 | D21: depósito em OUTRA conta + eleição de líder não causam 409 na conta 0 (vetor da conta) | OK | HTTP 200 |
-| 5 | D21: a comparação do roteiro (vetor da agência) teria recusado (relação != IGUAIS) | OK | agência [10, 5, 3] -> [16, 11, 6] (ANTES) |
-| 6 | duas pendências encadeadas (vetor da resposta anterior) aplicam sem 409 | OK |  |
-| 7 | D22: /depositar com timeout reenviado pela fila (/sincronizar, mesma chave) aplica uma vez só | OK |  |
-| 8 | mesma chave com outra operação -> 422 | OK |  |
-| 9 | D25: transferência sincronizada da conta 0 (agência 0) para a 1 (agência 1, via RabbitMQ) | OK | Transferência publicada para a agência de destino (entrega assíncrona). |
-| 10 | reenvio da transferência sincronizada não transfere de novo | OK |  |
-| 11 | o crédito recebido mudou o vetor da conta 1 (um sync com vetor anterior daria 409) | OK |  |
-| 12 | erros do /sincronizar: 401, 403, 404, 400 e 422 nos casos certos | OK | {'sem token': 401, 'conta de outro dono': 403, 'conta inexistente': 404, 'saldo insuficiente': 400, 'tipo inválido': 422, 'vetor de tamanho errado': 422, 'valor infinito': 422, 'transferência sem destino': 422} |
-| 13 | 403 não vaza saldo nem contaAtual de quem não é dono | OK |  |
-| 14 | GET /contas em cada agência lista só as contas de ana daquela partição | OK | {0: [0, 3, 30], 1: [], 2: []} |
-| 15 | conciliação: conta 30 = 135; conta 0 = 100+10+5-15+20-30 = 90; conta 3 = 7; conta 1 = 30 | OK | {30: 135.0, 0: 90.0, 3: 7.0, 1: 30.0} |
+| 5 | D21: a comparação do roteiro (vetor da agência) teria recusado (relação != IGUAIS) | OK | agência [11, 2, 4] -> [17, 11, 8] (ANTES) |
+| 6 | 9.6-1: depósito de 10 e saque de 10 deixam o saldo igual, mas o vetor mudou -> 409 | OK | saldo 110.0 -> 110.0; vetor [18, 11, 8] -> [20, 11, 8] |
+| 7 | /transferencias devolve contaOrigem com o vetor novo; o app sincroniza com ele sem 409 | OK | contaOrigem.vetorAtual = [22, 11, 8] |
+| 8 | duas pendências encadeadas (vetor da resposta anterior) aplicam sem 409 | OK |  |
+| 9 | D22: /depositar com timeout reenviado pela fila (/sincronizar, mesma chave) aplica uma vez só | OK |  |
+| 10 | mesma chave com outra operação -> 422 | OK |  |
+| 11 | D25: transferência sincronizada da conta 0 (agência 0) para a 1 (agência 1, via RabbitMQ) | OK | Transferência publicada para a agência de destino (entrega assíncrona). |
+| 12 | reenvio da transferência sincronizada não transfere de novo | OK |  |
+| 13 | o crédito recebido mudou o vetor da conta 1 (um sync com vetor anterior daria 409) | OK |  |
+| 14 | erros do /sincronizar: 401, 403, 404, 400 e 422 nos casos certos | OK | {'sem token': 401, 'conta de outro dono': 403, "Idempotency-Key com ':'": 422, 'conta inexistente': 404, 'saldo insuficiente': 400, 'tipo inválido': 422, 'vetor de tamanho errado': 422, 'valor infinito': 422, 'transferência sem destino': 422} |
+| 15 | 403 não vaza saldo nem contaAtual de quem não é dono | OK |  |
+| 16 | GET /contas em cada agência lista só as contas de ana daquela partição | OK | {0: [0, 3, 30], 1: [], 2: []} |
+| 17 | conciliação: conta 30 = 135; conta 0 = 100+10 (+10-10) (-1+1) +5-15+20-30 = 90; conta 3 = 7; conta 1 = 1+30 = 31 | OK | {30: 135.0, 0: 90.0, 3: 7.0, 1: 31.0} |
+| 18 | modo do roteiro (vetor da agência): as 4 causas sem relação com a conta 0 geram 409 | OK | [409, 409, 409, 409] |
+| 19 | vetor da conta (D21): nenhuma das 4 causas gera 409 | OK | [200, 200, 200, 200] |
 
 ## Observações e medições
 
-- Medição D21: vetor da agência 0 foi de [10, 5, 3] para [16, 11, 6] só com um depósito na conta 3 e uma eleição de líder (ANTES: o exemplo do roteiro daria 409). O vetor da conta 0 continuou [9, 5, 3], e a sincronização foi aplicada (HTTP 200).
+- Medição D21: vetor da agência 0 foi de [11, 2, 4] para [17, 11, 8] só com um depósito na conta 3 e uma eleição de líder (ANTES: o exemplo do roteiro daria 409). O vetor da conta 0 continuou [10, 2, 4], e a sincronização foi aplicada (HTTP 200).
 
-## Tarefa 9.5 no PowerShell (Invoke-RestMethod real)
+## Tarefa 9.5 no PowerShell (e2e/tarefa_9_5.ps1, Invoke-RestMethod real). O vetor da conta 30 avança 2 posições entre o depósito e o sucesso porque a agência registrou o conflito (SINCRONIZACAO_CONFLITO) entre os dois; esse evento não muda a conta, então o vetorAtual do 409 continua valendo
 
 ```
 
-Tuesday, 10 November 2026 11:52:56
---- 1. Cria a conta 30 e consulta: a resposta agora traz vetorAtual
+Tuesday, 10 November 2026 12:07:11
 
+PS> $login = Invoke-RestMethod -Uri "http://localhost:4000/auth/login" -Method Post -ContentType "application/json" -Body '{"usuario":"ana","senha":"senha-ana"}'
+
+PS> $h = @{ Authorization = "Bearer $($login.token)" }
+
+# 1. Cria a conta 30 e consulta o saldo: a resposta agora traz vetorAtual
+
+PS> Invoke-RestMethod -Uri "http://localhost:4000/contas" -Method Post -Headers $h -ContentType "application/json" -Body '{"id":30,"saldoInicial":100}'
+
+PS> $conta = Invoke-RestMethod -Uri "http://localhost:4000/contas/30" -Method Get -Headers $h
 
 id         : 30
 nomeAluno  : Ana
 saldo      : 100
-vetorAtual : {5, 5, 3}
+vetorAtual : {6, 2, 4}
 dono       : ana
 
---- 2. Deposito direto (mudanca 'enquanto o app estava offline')
+
+# 2. Deposito direto (a conta muda enquanto o app esta offline)
+
+PS> Invoke-RestMethod -Uri "http://localhost:4000/contas/30/depositar" -Method Post -Headers $h -ContentType "application/json" -Body '{"valor":10}'
 
 id         : 30
 nomeAluno  : Ana
 saldo      : 110
-vetorAtual : {6, 5, 3}
+vetorAtual : {7, 2, 4}
 dono       : ana
 
---- 3. Sincroniza com o vetor ANTIGO (5,5,3): esperado 409
-HTTP 409
 
-erro           : Conflito detectado: o estado da conta mudou desde a última sin
-                 cronização do app.
+# 3. Sincroniza com o vetor ANTIGO (6,2,4): esperado 409
+
+PS> Invoke-RestMethod -Uri "http://localhost:4000/contas/30/sincronizar" -Method Post -Headers $h -ContentType "application/json" -Body '{"valor":25,"vetorConhecido":[6,2,4],"tipo":"DEPOSITO"}'
+HTTP 409 Conflict
+
+erro           : Conflito detectado: o estado da conta mudou desde a última sincronização do app.
 relacao        : ANTES
-vetorConhecido : {5, 5, 3}
-vetorAtual     : {6, 5, 3}
+vetorConhecido : {6, 2, 4}
+vetorAtual     : {7, 2, 4}
 
-contaAtual: {"id":30,"nomeAluno":"Ana","saldo":110.0,"vetorAtual":[6,5,3],"dono":"ana"}
---- 5. Sincroniza de novo com o vetorAtual do 409: esperado sucesso
+
+contaAtual: {"id":30,"nomeAluno":"Ana","saldo":110.0,"vetorAtual":[7,2,4],"dono":"ana"}
+
+# 5. Sincroniza de novo com o vetorAtual devolvido no 409: esperado sucesso
+
+PS> Invoke-RestMethod -Uri "http://localhost:4000/contas/30/sincronizar" -Method Post -Headers $h -ContentType "application/json" -Body '{"valor":25,"vetorConhecido":[7,2,4],"tipo":"DEPOSITO"}'
 
 id         : 30
 nomeAluno  : Ana
 saldo      : 135
-vetorAtual : {8, 5, 3}
+vetorAtual : {9, 2, 4}
 dono       : ana
+```
+
+## Pergunta 9.6-2: causa sem relação com a conta 0 x resultado do sync da conta 0 (HTTP real)
+
+```
+SYNC_VETOR=agencia  criar outra conta (6) na agência 0                   -> HTTP 409
+SYNC_VETOR=agencia  depósito na conta 3 (mesma agência, mesma dona)      -> HTTP 409
+SYNC_VETOR=agencia  crédito na conta 3 vindo da agência 1 (RabbitMQ)     -> HTTP 409
+SYNC_VETOR=agencia  eleição de líder (a 2 cai e volta)                   -> HTTP 409
+SYNC_VETOR=conta    criar outra conta (6) na agência 0                   -> HTTP 200
+SYNC_VETOR=conta    depósito na conta 3 (mesma agência, mesma dona)      -> HTTP 200
+SYNC_VETOR=conta    crédito na conta 3 vindo da agência 1 (RabbitMQ)     -> HTTP 200
+SYNC_VETOR=conta    eleição de líder (a 2 cai e volta)                   -> HTTP 200
 ```

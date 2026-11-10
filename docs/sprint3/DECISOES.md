@@ -97,6 +97,25 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
   - Se o token for recusado (`JWT_SECRET` diferente), a agência espera cada vez mais entre as eleições (backoff), em vez de entrar em laço.
   - Erros inesperados, como um JSON inválido de outra agência, não matam o heartbeat.
 
+- **D29 — Detalhes do backend que vieram das revisões da Fase 2.**
+  - **Chaves de idempotência.** A `Idempotency-Key` do cliente só aceita letras, números, `-` e `_` (até 100 caracteres, então um UUID serve). Fora disso, 422. Por dentro, cada caminho tem o próprio namespace:
+    - `op:{usuário}:{conta}:` em depósito, saque e sync;
+    - `tr:{usuário}:` em `/transferencias`;
+    - `credito:` no consumidor.
+
+    No `/transferencias` a posse é conferida **antes** da chave. Antes da correção, outra pessoa conseguia ler uma resposta guardada usando a chave interna. O `messageId` da transferência é derivado da chave e do usuário (UUIDv5), para que a mesma chave usada por duas pessoas não colida.
+  - **`/transferencias` devolve `contaOrigem`.** É o estado da conta de origem logo depois do débito, com o vetor novo. Sem isso, o app ficava com o vetor velho e levava um 409 por causa da própria transferência.
+  - **Destino local conferido antes de debitar.** No Sprint 2 havia débito seguido de estorno. O estorno (broker fora do ar) devolve à conta o vetor de antes, se nada mais a mudou, porque para o app a conta não mudou.
+  - **O 409 traz `codigo`.** `CONFLITO_VETOR` quando a conta mudou, `EM_ANDAMENTO` quando a mesma chave ainda está sendo processada. Só o primeiro tem `contaAtual`.
+  - **O conflito fica no log.** O evento `SINCRONIZACAO_CONFLITO` avança o relógio da agência, mas não o vetor da conta. Por isso, no modo do roteiro, o `vetorAtual` do 409 é lido depois de registrar o conflito.
+  - **Limites de valor.** Valores em reais precisam ser finitos (sem inf/NaN), ter pelo menos 1 centavo e ficar no máximo em R$ 1 bilhão. Fora disso, 422.
+  - **Formato do 422.** Não ecoa o valor recebido e traz `mensagem`, um resumo em texto que o frontend web agora mostra no lugar de "[object Object]".
+  - **Charset.** Toda resposta JSON vai com `charset=utf-8`, para o Windows PowerShell 5.1 mostrar os acentos.
+  - **Gravação no log.** A chave de idempotência é guardada antes de gravar no log, para que uma falha de disco não faça um reenvio aplicar a operação duas vezes.
+  - **Transferência pelos dois caminhos.** A mesma transferência enviada pelo `/transferencias` e pelo `/sincronizar` com a mesma chave **não** é deduplicada, porque os namespaces são diferentes. O app não faz transferência offline (D8), então isso fica só documentado.
+  - **Registro de chaves.** Fica em memória, sem limite de tamanho. É uma dívida que vai para o Sprint 4.
+- **D30 — Modo do roteiro para comparação (`SYNC_VETOR=agencia`).** Com essa variável, o `/sincronizar` compara com o vetor da agência inteira, e o `GET /contas/{id}` devolve esse vetor, exatamente como o exemplo da seção 9.3. O padrão continua `conta` (D21). Esse modo serve só para medir a diferença na pergunta 9.6-2, com chamadas HTTP reais, e não é a funcionalidade adicional.
+
 ## Funcionalidade adicional e entrega
 
 - **D23 — Funcionalidade adicional: renúncia da líder.** Substitui a "eleição sob demanda", que foi descartada porque com tudo no ar reelegia sempre a mesma líder.
@@ -136,7 +155,7 @@ RabbitMQ local). O CloudAMQP é inacessível a partir do container, porque o pro
 
    Custo: o tráfego de heartbeat em regime dobra (cerca de 4 GET a cada 3 s nas 3 agências).
 5. **Bully desligado nos testes antigos.** O Bully vem ligado por padrão (`criar_app(bully=True)`). As fixtures dos Sprints 1 e 2 passam `bully=False` e continuam sem HTTP real. Fora dos testes, `BULLY=0` também desliga o Bully: o `demo-sprint2.ps1` usa isso para repetir o Sprint 2 exatamente como foi entregue.
-6. **Ordem das checagens no sync.** 404 → 403 → chave → validação → comparação → aplicação, sem `await` entre comparar e aplicar. Mesma chave com outra operação (impressão digital da D22) dá 422. Só respostas de sucesso ficam guardadas.
+6. **Ordem das checagens no sync.** Primeiro a validação do corpo pelo FastAPI, que responde 422 antes de olhar a conta. Depois: 404 → 403 (posse) → chave → comparação → aplicação, sem `await` entre comparar e aplicar (só a transferência espera a publicação, protegida pela chave). Mesma chave com outra operação (impressão digital da D22) dá 422, e só respostas de sucesso ficam guardadas.
 7. **Erro 500 com CORS.** Um erro 500 passa a sair com cabeçalho CORS. Sem isso, na web ele parece queda de rede.
 8. **Simulação de agência inacessível.** Nos cenários offline, a agência inacessível é simulada sem reiniciar o processo (bloqueio de rede ou `kill -STOP`), porque as contas ficam só em memória e se perdem num reinício.
 9. **Sincronização no app.** Roda uma de cada vez, pausa as pendências da conta depois de um conflito ou erro, e calcula o saldo provisório em centavos.

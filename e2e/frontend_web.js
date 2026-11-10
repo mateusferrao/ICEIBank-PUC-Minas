@@ -103,6 +103,11 @@ async function esperarTexto(page, id, padrao, timeout = 8000) {
     checar('saque de 10 -> saldo 115,50', await esperarTexto(page, 'msg-operacoes', /115,50/),
       await texto(page, 'msg-operacoes'));
 
+    await page.fill('#saque-valor', '2000000000');
+    await enviar(page, 'form-saque');
+    checar('saque de valor inválido (422) mostra mensagem legível, não "[object Object]"',
+      await esperarTexto(page, 'msg-operacoes', /Dados inválidos/), await texto(page, 'msg-operacoes'));
+
     await page.fill('#saque-valor', '5000');
     await enviar(page, 'form-saque');
     checar('saque acima do saldo mostra "Saldo insuficiente." na tela',
