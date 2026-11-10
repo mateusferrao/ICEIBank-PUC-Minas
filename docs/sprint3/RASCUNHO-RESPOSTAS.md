@@ -231,3 +231,77 @@ reaplicado às cegas sobre um saldo que mudou é exatamente o erro que a detecç
 conflito existe para evitar. Um 400 no sync (por exemplo, saldo insuficiente) não
 é conflito: a pendência vai para "erro", com a mensagem da agência, e não é
 retentada.
+
+## Parte D - App Flutter (seção 8.3)
+
+Os números vêm de `docs/sprint3/e2e/fase3-app.md` (app compilado para web,
+dirigido no Chromium contra as agências reais) e precisam ser conferidos no
+emulador Android (`docs/sprint3/ANDROID-SMOKE.md`).
+
+**1. Com que frequência consultar `/bully/lider`, e que trade-off isso envolve?**
+
+O app consulta a cada **3 s**, com **timeout de 1,5 s** por agência (decisão D18).
+O raciocínio:
+- **Não adianta ser bem mais rápido que o próprio sistema.** As agências levam de
+  0,2 s a 3,2 s para eleger a nova líder depois de uma queda (heartbeat de 3 s,
+  medido na Parte B). Consultando a cada 0,5 s, o app veria a mudança no máximo uns
+  segundos antes e faria 6 vezes mais requisições, gastando bateria e dados móveis.
+- **Mais lento deixaria o painel desatualizado.** Com 30 s, ele mostraria uma líder
+  que caiu há meio minuto.
+
+No E2E, o painel trocou da Agência 2 para a 1 em **cerca de 6 s** depois de
+derrubar a líder, sem ninguém tocar na tela. Esse tempo é a eleição no backend
+(até cerca de 3 s) mais o próximo ciclo do app (até 3 s).
+
+Três cuidados reduzem o custo:
+- a próxima consulta só é agendada quando a atual termina, então nunca há duas ao
+  mesmo tempo;
+- o polling **pausa com o app em segundo plano** (ciclo de vida do Flutter);
+- o timeout curto evita ficar preso esperando uma agência que caiu.
+
+**2. E se duas agências derem líderes diferentes na transição?**
+
+O app consulta as 3 agências em cada ciclo e mostra a visão de cada uma, por
+exemplo "Ag0: a líder é a 2 · Ag1: a líder é a 1". Quando elas discordam, aparece
+o selo "divergência", com o aviso "Agências discordam por um instante (eleição em
+curso)". A líder exibida vem de uma única fonte: a agência que respondeu da última
+vez, ou a próxima que responder. Assim o número grande não pula de um lado para o
+outro a cada ciclo.
+
+Se a líder informada é justamente a agência que não respondeu, o app avisa "A líder
+2 não responde: aguardando nova eleição".
+
+Isso não chega a ser um problema real, porque se resolve sozinho. O heartbeat das
+agências corrige a visão em poucos segundos, e uma liderança com época maior
+substitui a anterior. Na próxima consulta, todas concordam. Nos testes de unidade
+do app esse caso aparece explicitamente (agência 0 dizendo 2 e agência 1 dizendo
+1). Seria um problema se a líder **coordenasse** operações, como no 2PC do Sprint
+4: aí o cliente precisaria usar a época mais nova, não a primeira resposta.
+
+**3. O que muda entre o app Flutter e o frontend web do Sprint 1?**
+
+O que foi reaproveitado (os conceitos):
+- a separação **MVC**:
+  - `api.js` e `model.js` viraram `lib/data/api.dart` e `lib/config`;
+  - `controller.js` virou os `ChangeNotifier` de `lib/state`;
+  - `view.js` e o HTML viraram os widgets de `lib/ui`;
+- o login com JWT e o cabeçalho `Authorization: Bearer`;
+- o tratamento visível de erros, com a mensagem `detail` da agência;
+- 401 levando de volta ao login;
+- as mesmas rotas REST.
+
+O que precisou ser pensado de outro jeito por ser mobile:
+- **Endereço.** No emulador, `localhost` é o próprio emulador. O PC é `10.0.2.2`, e
+  o app tem uma tela de configuração de host e OFFSET.
+- **Escolha da agência.** O web tinha um seletor de "porta de entrada". No celular
+  isso seria confuso, então o app descobre sozinho a agência de cada conta
+  (`conta % 3`) e junta as contas das 3 (`GET /contas`).
+- **Sessão persistida.** O token fica no armazenamento local (Hive) e o app reabre
+  logado.
+- **Ciclo de vida.** O app pausa o polling em segundo plano, por bateria e dados.
+- **Rede instável.** Erro de rede é separado em "não chegou" e "talvez tenha
+  chegado". Isso é a base do modo offline da Parte F, e é por isso que toda
+  operação leva uma `Idempotency-Key`.
+- **Navegação.** O web troca de aba numa página só. No app há telas empilhadas
+  (lista → conta), e quando a sessão expira é preciso fechar as telas abertas para
+  o login aparecer. Esse foi um bug que o E2E encontrou e que foi corrigido.
