@@ -1,11 +1,16 @@
 # ICEIBank
 
-> **Estado atual: Sprint 3, em andamento** (eleição de líder com Bully, app Flutter
-> offline-first). O roteiro integral, os requisitos rastreáveis e as decisões do
-> Sprint 3 estão em [`docs/sprint3/`](docs/sprint3/). Como executar, decisões de
-> design, respostas às perguntas e dívidas conhecidas ficam em
-> [`RESPOSTAS.md`](RESPOSTAS.md). As evidências ficam em `evidencias/`. O texto
-> abaixo é o enunciado do Sprint 1, mantido como referência.
+> **Estado atual: Sprint 3** (eleição de líder com Bully, heartbeat e failover, app
+> Flutter offline-first e, como funcionalidade adicional, a renúncia da líder).
+> - **Como executar** (agências, app Flutter, demonstração `agencia/demo-sprint3.ps1`),
+>   respostas às perguntas, desvios e dívidas: [`RESPOSTAS.md`](RESPOSTAS.md).
+> - App Flutter: [`app_mobile/README.md`](app_mobile/README.md).
+> - Roteiro integral, requisitos rastreáveis, decisões, testes de ponta a ponta e
+>   preparação para a defesa: [`docs/sprint3/`](docs/sprint3/).
+> - Evidências e vídeo: [`evidencias/sprint3/`](evidencias/sprint3/) (o `README.md`
+>   de lá diz onde cada print foi gerado e o que refazer no emulador Android).
+>
+> O texto abaixo é o enunciado do Sprint 1, mantido como referência.
 
 1. Visão geral do projeto: ICEIBank
 Este é o primeiro de 4 sprints de um único projeto que evolui ao longo do semestre - cada sprint parte do código do anterior, não recomeça do zero. A aplicação é o ICEIBank, um banco simplificado dividido em agências: cada agência é uma partição independente de contas, e o sistema evolui conforme a ementa avança:

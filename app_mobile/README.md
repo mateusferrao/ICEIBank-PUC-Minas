@@ -24,6 +24,16 @@ ajuste o host e o OFFSET. No celular físico, as agências precisam subir com
 `--host 0.0.0.0`, e o IP é o do PC na rede local.
 
 Usuários de teste: `ana`/`senha-ana`, `bruno`/`senha-bruno`, `carla`/`senha-carla`.
+O `operador`/`senha-operador` não tem contas: é o único que vê, na aba Liderança, o
+botão de renúncia da líder (a funcionalidade adicional).
+
+## Modo offline
+
+Sem rede (modo avião), ou com a agência da conta fora do ar, depósitos e saques
+ficam pendentes no aparelho (Hive) e são enviados sozinhos quando a conexão volta. A
+tela mostra o saldo confirmado e, embaixo, o provisório. Transferência e criação de
+conta precisam da agência no ar. O roteiro de teste no emulador, com o modo avião,
+está em `docs/sprint3/ANDROID-SMOKE.md` (itens 17 a 22).
 
 ## Testes
 
