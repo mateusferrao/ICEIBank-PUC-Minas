@@ -21,7 +21,10 @@ PORTA_BASE = 4000 + OFFSET
 def _host(id_agencia: int) -> str:
     # Deixa cada agência ser alcançada por um host diferente (por exemplo, dentro
     # de containers, pelo nome do serviço). Fora do Docker o padrão é localhost.
-    return os.environ.get(f"AGENCIA_{id_agencia}_HOST", "localhost")
+    # 127.0.0.1 e não "localhost": no Windows, "localhost" pode resolver primeiro
+    # para o IPv6 (::1), mas o uvicorn só ouve no IPv4. Cada conexão perderia tempo
+    # nessa tentativa, e o Bully tem timeout de 1 s.
+    return os.environ.get(f"AGENCIA_{id_agencia}_HOST", "127.0.0.1")
 
 
 AGENCIAS = [
@@ -67,8 +70,10 @@ TOKEN_SERVICO_TOLERANCIA_SEGUNDOS = 10
 # Os mesmos valores do roteiro: timeout de 1 s e heartbeat a cada 3 s. O atraso
 # inicial espera o uvicorn abrir a porta antes da primeira eleição (o lifespan
 # roda antes do socket estar ouvindo).
-BULLY_TIMEOUT_S = 1.0
-BULLY_HEARTBEAT_S = 3.0
+# Podem ser trocados por variável de ambiente para experimentar (pergunta 6.4-1:
+# heartbeat de 100 ms ou de 60 s), mas o padrão é o do roteiro.
+BULLY_TIMEOUT_S = float(os.environ.get("BULLY_TIMEOUT_S", "1.0"))
+BULLY_HEARTBEAT_S = float(os.environ.get("BULLY_HEARTBEAT_S", "3.0"))
 BULLY_ATRASO_INICIAL_S = 0.5
 
 # Uso Argon2id como único algoritmo de hash de senha (é o que o FastAPI/pwdlib

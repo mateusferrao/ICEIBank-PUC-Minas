@@ -9,6 +9,7 @@ Executar:
     AGENCIA_ID=1 uvicorn src.main:app --port 4001
     AGENCIA_ID=2 uvicorn src.main:app --port 4002
 """
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -73,7 +74,8 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     app.state.relogio = RelogioVetorial(id_agencia, config.NUMERO_AGENCIAS)
     app.state.registro = RegistroEventos(f"agencia-{id_agencia}")
     # O relógio é reconstruído a partir do log (que sobrevive ao reinício).
-    for evento in app.state.registro.ler_eventos():
+    eventos_log = app.state.registro.ler_eventos()
+    for evento in eventos_log:
         vetor = evento.get("timestampVetorial")
         if vetor is not None and len(vetor) == config.NUMERO_AGENCIAS:
             app.state.relogio.restaurar(vetor)
@@ -82,7 +84,7 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     app.state.bully = None
     if bully:
         epoca = max(
-            (e.get("detalhes", {}).get("epoca", 0) for e in app.state.registro.ler_eventos()
+            (e.get("detalhes", {}).get("epoca", 0) for e in eventos_log
              if e.get("tipo") in TIPOS_BULLY and isinstance(e.get("detalhes", {}).get("epoca", 0), int)),
             default=0,
         )
@@ -101,4 +103,22 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     return app
 
 
-app = criar_app()
+class _SemHeartbeatNoLog(logging.Filter):
+    """Esconde do log de acesso do uvicorn os GET /bully/lider que deram 200.
+
+    São os heartbeats e o polling do app: várias linhas a cada 3 s, que encheriam o
+    terminal e esconderiam os eventos que interessam nas demonstrações. Os eventos
+    do Bully continuam aparecendo, porque saem pelo RegistroEventos. Para ver tudo,
+    use BULLY_LOG_HEARTBEAT=1."""
+
+    def filter(self, registro: logging.LogRecord) -> bool:
+        mensagem = registro.getMessage()
+        return not ('"GET /bully/lider' in mensagem and " 200" in mensagem)
+
+
+if os.environ.get("BULLY_LOG_HEARTBEAT") != "1":
+    logging.getLogger("uvicorn.access").addFilter(_SemHeartbeatNoLog())
+
+# BULLY=0 sobe a agência sem eleição de líder. Serve para repetir as
+# demonstrações do Sprint 2 exatamente como foram entregues (demo-sprint2.ps1).
+app = criar_app(bully=os.environ.get("BULLY", "1") != "0")

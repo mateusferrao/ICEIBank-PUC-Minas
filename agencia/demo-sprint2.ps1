@@ -43,7 +43,7 @@ function Titulo($texto) {
 $janelas = @{}
 function Subir-Agencia($id) {
   $estilo = if ($SemPausas) { "Minimized" } else { "Normal" }
-  $cmd = "`$host.UI.RawUI.WindowTitle='Agencia $id'; `$env:AGENCIA_ID=$id; & '$PY' -m uvicorn src.main:app --port $(4000 + $id)"
+  $cmd = "`$host.UI.RawUI.WindowTitle='Agencia $id'; `$env:AGENCIA_ID=$id; `$env:BULLY='0'; & '$PY' -m uvicorn src.main:app --port $(4000 + $id)"
   $janelas[$id] = Start-Process powershell -WorkingDirectory $PSScriptRoot -WindowStyle $estilo `
     -ArgumentList "-NoExit", "-Command", $cmd -PassThru
   for ($i = 0; $i -lt 60; $i++) {
