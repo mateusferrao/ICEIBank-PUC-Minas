@@ -19,6 +19,8 @@ mas não para milhões de eventos (ver a resposta 3 da Parte D no RESPOSTAS.md).
 
 Uso:
     python mesclar_logs.py
+    python mesclar_logs.py --sem-bully   (esconde as mensagens da eleição de líder do
+                                          Sprint 3, para ver só os eventos bancários)
 """
 import json
 import os
@@ -88,6 +90,9 @@ def _descrever(e: dict) -> str:
 
 def main() -> None:
     eventos = mesclar()
+    if "--sem-bully" in sys.argv:
+        from src.services.bully import TIPOS_BULLY
+        eventos = [e for e in eventos if e["tipo"] not in TIPOS_BULLY]
     if not eventos:
         print("Nenhum evento encontrado em data/. Rode as agências e gere operações primeiro.")
         sys.exit(0)
