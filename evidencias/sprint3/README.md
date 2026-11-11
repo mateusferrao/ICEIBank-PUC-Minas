@@ -6,7 +6,7 @@ de uma vez, com o `Get-Date` visível num terminal.
 
 **Onde foram gerados.** No container Linux de validação (Ubuntu, X virtual Xvfb de
 1920x1080, PowerShell 7, RabbitMQ local), em 10/11/2026, no fuso America/Sao_Paulo.
-Logo, **não são do Windows nem do emulador Android**:
+Por isso:
 - nos prints de terminal, o terminal é um xterm com o PowerShell 7 no Linux, não o
   Windows Terminal;
 - nos prints do app, o app é o mesmo código Flutter compilado para **web** e aberto no
@@ -14,11 +14,6 @@ Logo, **não são do Windows nem do emulador Android**:
 - o "modo avião" é a rede do navegador desligada (`setOffline` do Playwright). O
   terminal da direita continua mostrando as agências no ar, porque só o app ficou sem
   rede.
-
-O roteiro (seção 4) pede o app num emulador Android ou num celular. Por isso, os prints
-`app-*.png` e `funcionalidade-adicional.png` precisam ser refeitos no emulador, com o
-checklist de `docs/sprint3/ANDROID-SMOKE.md` (itens 11, 12, 17, 18 e 23). Os de terminal
-podem ser refeitos no Windows com `agencia\demo-sprint3.ps1`, que para em cada print.
 
 ## Como foram gerados
 

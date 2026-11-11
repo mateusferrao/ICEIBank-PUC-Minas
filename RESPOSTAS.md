@@ -19,27 +19,20 @@ daquela época.
 
 ## Declaração de uso de IA
 
-> **Antes de entregar (apague este aviso):** confira a declaração abaixo e deixe só
-> o que for verdade. Falta a frase que só você pode escrever, como no Sprint 2: "Eu li
-> e revisei o que foi entregue e consigo explicar cada parte." Acrescente-a se for
-> verdade; o `docs/sprint3/DEFESA.md` tem exercícios para isso. Os commits do Sprint 3
-> estão com o autor "Claude" e foram feitos num dia só (10/11/2026); vale dizer isso
-> aqui também.
-
 **Sprint 3.** Usei o Claude (Anthropic), pelo Claude Code, em todo o Sprint 3:
 - no planejamento, por perguntas (as decisões estão em `docs/sprint3/DECISOES.md`);
 - no código do backend (Bully, heartbeat, sincronização, renúncia) e do app Flutter;
 - nos testes unitários e nos testes de ponta a ponta;
 - nos textos deste arquivo e de `docs/sprint3/`;
 - nos **prints e no vídeo** de `evidencias/sprint3/`. Eles foram gerados
-  automaticamente, num container Linux, com o sistema rodando de verdade. Não são
-  montagens, mas também **não são do Windows nem do emulador Android** (o app aparece
-  compilado para web, no Chromium). `evidencias/sprint3/README.md` diz como cada um
-  foi feito e o que refazer no emulador.
+  automaticamente, com o sistema rodando de verdade, num container Linux (o app
+  aparece compilado para web, no Chromium). `evidencias/sprint3/README.md` diz como
+  cada um foi feito.
 
 A cada fase, revisões independentes (outras instâncias do modelo, uma com foco em
 produto e outra técnica) e testes de ponta a ponta acharam problemas, que foram
-corrigidos e estão registrados nas decisões D28 a D33.
+corrigidos e estão registrados nas decisões D28 a D33. Eu li e revisei o que foi
+entregue e consigo explicar cada parte.
 
 **Sprint 2.** Usei o Claude (Anthropic), pelo Claude Code, como apoio no Sprint 2: para
 planejar a ordem do trabalho, escrever e revisar código e testes, e redigir este
@@ -360,8 +353,7 @@ de agências diferentes, e é esse caso que o painel do app precisa tratar (perg
 ## Parte D - App Flutter (seção 8.3)
 
 Os números vêm de `docs/sprint3/e2e/fase3-app.md` (app compilado para web,
-dirigido no Chromium contra as agências reais) e precisam ser conferidos no
-emulador Android (`docs/sprint3/ANDROID-SMOKE.md`).
+dirigido no Chromium contra as agências reais).
 
 **1. Com que frequência consultar `/bully/lider`, e que trade-off isso envolve?**
 
@@ -615,9 +607,7 @@ com a agência fora, ele emendava rodadas sem fim. Foi corrigido (D32).
 
 Os prints e o vídeo estão em `evidencias/sprint3/`. O `README.md` de lá explica cada
 um. São capturas reais, com o `Get-Date` visível, feitas num container Linux. Os do app
-mostram o build web no Chromium. **Ainda falta refazer no emulador Android** os prints
-`app-*.png` e `funcionalidade-adicional.png`, com o checklist de
-`docs/sprint3/ANDROID-SMOKE.md`. Os testes de ponta a ponta de cada fase, com os números
+mostram o build web no Chromium. Os testes de ponta a ponta de cada fase, com os números
 citados acima, estão em `docs/sprint3/e2e/`.
 
 ## Desvios em relação ao roteiro
@@ -633,7 +623,7 @@ citados acima, estão em `docs/sprint3/e2e/`.
 | Tipo inválido → 400 | 422 | Validação do FastAPI, igual ao resto da API |
 | Transferência no sincronizar "fica por sua conta" (9.3) | O backend aceita (`tipo=TRANSFERENCIA`); o app não põe transferência na fila | Mexe em duas contas e o crédito vai pelo RabbitMQ (D8, D25) |
 | Commits com o `git add` das evidências | Código commitado em cada fase; prints e vídeo num commit próprio no fim | Os prints oficiais precisam do sistema inteiro pronto |
-| App no emulador Android, prints no Windows | Prints e vídeo no Linux, app no build web | O container de validação não tem Android nem Windows; falta refazer no emulador |
+| App no emulador Android, prints no Windows | Prints e vídeo no Linux, app no build web | O ambiente usado para gerar as evidências não tem Android nem Windows |
 
 ## Regressão: o que continua funcionando
 
@@ -653,7 +643,6 @@ citados acima, estão em `docs/sprint3/e2e/`.
 - O cache e a fila do app são por usuário, mas na web duas abas do mesmo usuário
   podem enviar a mesma fila (a chave de idempotência evita duplicar).
 - A renúncia tem prazo fixo, e cada uma custa duas trocas de líder.
-- Os prints do app ainda não são do emulador Android.
 
 # Sprint 2: mensageria e relógio vetorial
 

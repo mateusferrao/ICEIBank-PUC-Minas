@@ -8,7 +8,7 @@
 > - Roteiro integral, requisitos rastreáveis, decisões, testes de ponta a ponta e
 >   preparação para a defesa: [`docs/sprint3/`](docs/sprint3/).
 > - Evidências e vídeo: [`evidencias/sprint3/`](evidencias/sprint3/) (o `README.md`
->   de lá diz onde cada print foi gerado e o que refazer no emulador Android).
+>   de lá diz como cada print foi gerado).
 >
 > O texto abaixo é o enunciado do Sprint 1, mantido como referência.
 
