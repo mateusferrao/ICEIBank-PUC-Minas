@@ -30,7 +30,9 @@ from cluster import AGENCIA, PYTHON, RAIZ, Cluster, Relatorio, esperar, url  # n
 from fase1_bully import pwsh  # noqa: E402
 
 NODE_PATH = "/opt/node-tools/node_modules"
-PRINTS = RAIZ / "docs" / "sprint3" / "e2e" / "prints"
+# Os prints do Sprint 3 já entregues ficam intactos: numa regressão posterior
+# (E2E_PRINTS=<pasta>), os prints vão para outra pasta.
+PRINTS = Path(os.environ["E2E_PRINTS"]) if os.environ.get("E2E_PRINTS") else RAIZ / "docs" / "sprint3" / "e2e" / "prints"
 
 
 def estado(i: int) -> dict | None:

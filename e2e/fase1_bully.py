@@ -25,7 +25,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cluster import AGENCIA, PYTHON, RAIZ, SAIDA, Cluster, Relatorio, esperar, eventos, url  # noqa: E402
 
 sys.path.insert(0, str(AGENCIA))
-from src.services import auth_service  # noqa: E402
+from dotenv import load_dotenv  # noqa: E402
+
+from src import config  # noqa: E402
+
+load_dotenv(RAIZ / ".env")  # o mesmo TOKEN_INTERNO que as agências leem
+INTERNO = {"x-token-interno": config.token_interno()}
 
 
 def lider(i: int):
@@ -160,17 +165,19 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
         "sem token": httpx.post(f"{url(2)}/bully/eleicao", json=corpo).status_code,
         "token de usuário": httpx.post(f"{url(2)}/bully/eleicao", json=corpo,
                                        headers={"Authorization": f"Bearer {tok}"}).status_code,
-        "svc de outra agência": httpx.post(f"{url(2)}/bully/eleicao", json=corpo, headers={
-            "Authorization": f"Bearer {auth_service.emitir_token_servico(0)}"}).status_code,
-        "vetor inválido": httpx.post(f"{url(2)}/bully/eleicao", json={**corpo, "vetorEnvio": [1]}, headers={
-            "Authorization": f"Bearer {auth_service.emitir_token_servico(1)}"}).status_code,
+        "token interno errado": httpx.post(f"{url(2)}/bully/eleicao", json=corpo, headers={
+            "x-token-interno": "errado"}).status_code,
+        "vetor inválido": httpx.post(f"{url(2)}/bully/eleicao", json={**corpo, "vetorEnvio": [1]},
+                                     headers=INTERNO).status_code,
     }
-    rel.checar("POST /bully/eleicao: 401 sem token e com token de usuário, 403 com svc de outra agência, 422 vetor inválido",
-               codigos == {"sem token": 401, "token de usuário": 401, "svc de outra agência": 403, "vetor inválido": 422},
+    # Sprint 4: o JWT de serviço deu lugar ao x-token-interno (S4-D4). A checagem
+    # "token de outra agência" (403) não existe mais: o segredo é o mesmo nas três.
+    rel.checar("POST /bully/eleicao: 401 sem token, com token de usuário e com token interno errado; 422 vetor inválido",
+               codigos == {"sem token": 401, "token de usuário": 401, "token interno errado": 401, "vetor inválido": 422},
                str(codigos))
     epoca = lider(2)["epoca"]
     r = httpx.post(f"{url(2)}/bully/coordenador", json={"liderId": 0, "vetorEnvio": [9, 0, 0], "epoca": epoca + 1},
-                   headers={"Authorization": f"Bearer {auth_service.emitir_token_servico(0)}"})
+                   headers=INTERNO)
     rel.checar("COORDENADOR forjado de ID menor (0) é recusado pela 2", r.json().get("aceito") is False, r.text)
     esperar(lambda: estavel(range(3), 2), timeout=10, descricao="reconvergência")
     rel.checar("depois do anúncio forjado, as 3 voltam a concordar na 2, numa época mais nova",

@@ -667,7 +667,7 @@ class ContasNotifier extends ChangeNotifier {
           }
           p
             ..estado = EstadoPendencia.erro
-            ..mensagem = e.mensagem; // 400 (saldo insuficiente), 403, 404, 422
+            ..mensagem = e.mensagem; // 422 (saldo insuficiente, desde o Sprint 4), 400, 403, 404
           await _salvar(p);
           _avisar();
           break;

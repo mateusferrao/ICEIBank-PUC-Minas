@@ -92,7 +92,7 @@ def test_conflito_nao_altera_o_vetor_da_conta(cliente):
 # ------------------------------------------------------------------ erros
 def test_erros_do_sincronizar(cliente, app_agencia):
     v = _criar(cliente, saldo=10)["vetorAtual"]
-    assert _sync(cliente, 0, "SAQUE", 50, v).status_code == 400
+    assert _sync(cliente, 0, "SAQUE", 50, v).status_code == 422  # S4-D8 (era 400)
     assert _sync(cliente, 0, "PIX", 5, v).status_code == 422
     assert _sync(cliente, 99, "DEPOSITO", 5, v).status_code == 404
     assert _sync(cliente, 0, "DEPOSITO", 5, [1, 2]).status_code == 422
@@ -169,7 +169,7 @@ def test_chave_de_outro_usuario_ou_conta_nao_colide(cliente):
 
 def test_resposta_de_erro_nao_fica_guardada_na_chave(cliente):
     v = _criar(cliente, saldo=10)["vetorAtual"]
-    assert _sync(cliente, 0, "SAQUE", 50, v, "s").status_code == 400
+    assert _sync(cliente, 0, "SAQUE", 50, v, "s").status_code == 422  # S4-D8 (era 400)
     cliente.post("/contas/0/depositar", json={"valor": 100})
     novo = cliente.get("/contas/0").json()["vetorAtual"]
     assert _sync(cliente, 0, "SAQUE", 50, novo, "s").status_code == 200

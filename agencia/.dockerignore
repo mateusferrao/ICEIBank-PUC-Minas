@@ -3,5 +3,7 @@ data/
 tests/
 **/__pycache__/
 *.pyc
+*.log
 demo.sh
-demo.ps1
+*.ps1
+conftest.py

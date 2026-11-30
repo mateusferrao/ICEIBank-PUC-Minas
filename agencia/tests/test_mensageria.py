@@ -79,21 +79,21 @@ def test_agencia_fora_do_ar_mensagem_fica_retida_e_resposta_e_200(rede):
     assert len(rede.bus.filas[1]) == 1  # retida na fila da agência 1
 
 
-def test_agencia_reiniciada_recebe_mensagem_mas_conta_nao_existe_mais(rede):
-    """O cenário da seção 7.4: as contas vivem em memória e somem no reinício."""
+def test_agencia_reiniciada_mantem_a_conta_e_aplica_o_credito(rede):
+    """O cenário da seção 7.4 do Sprint 2 (contas em memória sumiam no reinício)
+    mudou no Sprint 4: a conta fica no estado em disco e o crédito é aplicado."""
     a0, a1 = rede.subir(0), rede.subir(1)
     a0.post("/contas", json={"id": 0, "saldoInicial": 100})
     a1.post("/contas", json={"id": 1, "saldoInicial": 0})
     rede.derrubar(a1)
     _transferir(a0, 0, 1, 30)
 
-    a1_nova = rede.subir(1)  # reinicia: estado em memória zerado, consome a fila
+    a1_nova = rede.subir(1)  # reinicia: lê o estado do disco e consome a fila
 
     assert rede.bus.filas[1] == []  # a mensagem FOI entregue
-    assert "CREDITO_REMOTO_FALHOU" in _tipos(a1_nova)
-    falha = next(e for e in _eventos(a1_nova) if e["tipo"] == "CREDITO_REMOTO_FALHOU")
-    assert falha["detalhes"]["motivo"] == "conta nao encontrada"
-    assert a0.get("/contas/0").json()["saldo"] == 70.0  # débito da origem continua
+    assert "TRANSFERENCIA_CREDITO_REMOTO" in _tipos(a1_nova)
+    assert a1_nova.get("/contas/1").json()["saldo"] == 30.0
+    assert a0.get("/contas/0").json()["saldo"] == 70.0
 
 
 def test_falha_ao_publicar_estorna_debito_e_responde_503(rede):

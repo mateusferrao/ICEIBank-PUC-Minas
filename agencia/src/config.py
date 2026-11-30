@@ -15,7 +15,12 @@ from pwdlib.hashers.argon2 import Argon2Hasher
 OFFSET = int(os.environ.get("OFFSET", "0"))
 
 NUMERO_AGENCIAS = 3
-PORTA_BASE = 4000 + OFFSET
+# Sprint 4 (seção 5.1): nos containers a porta base vem de PORTA_BASE.
+PORTA_BASE = int(os.environ.get("PORTA_BASE") or 4000 + OFFSET)
+
+# Sprint 4: AGENCIAS_HOSTS="agencia-0,agencia-1,agencia-2" (como no roteiro), para
+# as agências se enxergarem pelo nome do serviço dentro do docker compose.
+_HOSTS = [h.strip() for h in os.environ.get("AGENCIAS_HOSTS", "").split(",") if h.strip()]
 
 
 def _host(id_agencia: int) -> str:
@@ -24,11 +29,18 @@ def _host(id_agencia: int) -> str:
     # 127.0.0.1 e não "localhost": no Windows, "localhost" pode resolver primeiro
     # para o IPv6 (::1), mas o uvicorn só ouve no IPv4. Cada conexão perderia tempo
     # nessa tentativa, e o Bully tem timeout de 1 s.
-    return os.environ.get(f"AGENCIA_{id_agencia}_HOST", "127.0.0.1")
+    if os.environ.get(f"AGENCIA_{id_agencia}_HOST"):
+        return os.environ[f"AGENCIA_{id_agencia}_HOST"]
+    if len(_HOSTS) == NUMERO_AGENCIAS:
+        return _HOSTS[id_agencia]
+    return "127.0.0.1"
 
 
+# AGENCIA_URL_<id> sobrescreve a URL inteira de uma agência (seção 5.1: útil na
+# nuvem, onde cada agência tem uma URL pública própria).
 AGENCIAS = [
-    {"id": i, "url": f"http://{_host(i)}:{PORTA_BASE + i}"} for i in range(NUMERO_AGENCIAS)
+    {"id": i, "url": os.environ.get(f"AGENCIA_URL_{i}") or f"http://{_host(i)}:{PORTA_BASE + i}"}
+    for i in range(NUMERO_AGENCIAS)
 ]
 
 
@@ -58,11 +70,17 @@ JWT_ALGORITMO = "HS256"
 # Expiração do token de usuário (em minutos).
 TOKEN_USUARIO_MINUTOS = int(os.environ.get("TOKEN_USUARIO_MINUTOS", "30"))
 
-# Token de serviço (Sprint 3): usado só entre agências, nas mensagens do Bully.
-# Dura pouco porque é gerado a cada mensagem. A tolerância cobre relógios de
-# máquinas levemente diferentes (por exemplo, agências em containers).
-TOKEN_SERVICO_SEGUNDOS = 60
-TOKEN_SERVICO_TOLERANCIA_SEGUNDOS = 10
+
+
+def token_interno() -> str:
+    """Segredo compartilhado entre as agências (Sprint 4, seção 5.5), enviado no
+    cabeçalho x-token-interno em todas as rotas internas (Bully e 2PC).
+
+    Substitui o token de serviço JWT do Sprint 3 (decisão S4-D4). É lido na hora
+    da chamada porque o .env da raiz é carregado depois da importação deste
+    módulo. Sem ele a agência não sobe (main.criar_app)."""
+    return os.environ.get("TOKEN_INTERNO", "")
+
 
 # ---------------------------------------------------------------------------
 # Eleição de líder - Bully (Sprint 3)

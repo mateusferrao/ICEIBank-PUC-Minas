@@ -54,7 +54,7 @@ from typing import Callable
 import httpx
 
 from .. import config
-from . import auth_service
+
 
 # Tipos de evento do Bully no log. O historico_lideranca.py usa esta mesma lista.
 TIPOS_BULLY = (
@@ -103,7 +103,7 @@ class ServicoBully:
         atraso_inicial: float = config.BULLY_ATRASO_INICIAL_S,
         t_coord: float | None = None,
         epoca_inicial: int = 0,
-        emitir_token: Callable[[int], str] | None = None,
+        token_interno: Callable[[], str] | None = None,
         renuncia_s: float = config.BULLY_RENUNCIA_S,
         intervalo_renuncia_s: float = config.BULLY_RENUNCIA_INTERVALO_S,
     ) -> None:
@@ -116,7 +116,7 @@ class ServicoBully:
         self.intervalo_heartbeat = intervalo_heartbeat
         self.atraso_inicial = atraso_inicial
         self.t_coord = t_coord if t_coord is not None else 2 * timeout
-        self._emitir_token = emitir_token or auth_service.emitir_token_servico
+        self._token_interno = token_interno or config.token_interno
 
         self.lider: int | None = None
         # Duas épocas: a maior que esta agência já viu (para o próximo anúncio dela
@@ -126,7 +126,7 @@ class ServicoBully:
         self.eleicao_em_andamento = False
         self._coordenadores_aceitos = 0     # conta os COORDENADOR aceitos (para o prazo)
         self._aguardando_coordenador = 0    # quantas esperas por COORDENADOR estão ativas
-        self._recusas_token = 0             # recusas seguidas do token de serviço
+        self._recusas_token = 0             # recusas seguidas do token interno
         self._eleicao_bloqueada_ate = 0.0   # backoff depois de recusas
         self._cliente: httpx.AsyncClient | None = None
         self._tarefas: set[asyncio.Task] = set()
@@ -557,20 +557,20 @@ class ServicoBully:
 
     # -------------------------------------------------------------- envio
     async def _post(self, destino: int, caminho: str, corpo: dict) -> dict | None:
-        """POST com token de serviço. Devolve o JSON da resposta, ou None se a
-        agência não respondeu a tempo (fora do ar)."""
-        token = self._emitir_token(self.id)
+        """POST com o token interno (Sprint 4, x-token-interno). Devolve o JSON da
+        resposta, ou None se a agência não respondeu a tempo (fora do ar)."""
+        token = self._token_interno()
         try:
             async with asyncio.timeout(self.timeout):
                 resposta = await self._cliente.post(
                     f"{self.urls[destino]}{caminho}", json=corpo,
-                    headers={"Authorization": f"Bearer {token}"}, timeout=self.timeout,
+                    headers={"x-token-interno": token}, timeout=self.timeout,
                 )
         except (httpx.HTTPError, asyncio.TimeoutError):
             return None
         if resposta.status_code in (401, 403):
-            # A agência está viva, mas recusou o token (JWT_SECRET diferente, relógio
-            # da máquina muito adiantado?). Conta como "respondeu", para não virar duas
+            # A agência está viva, mas recusou o token (TOKEN_INTERNO diferente entre
+            # as agências?). Conta como "respondeu", para não virar duas
             # líderes, deixa o problema no log e espera cada vez mais antes de tentar
             # outra eleição (backoff), para não ficar em laço.
             self._recusas_token += 1

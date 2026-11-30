@@ -96,9 +96,12 @@ filas e as três dead-letter queues) e passa a consumir a própria fila. Sem
   de login, saldo, depósito, saque e transferência, tem a aba Extrato (eventos de uma
   conta, com o vetor de cada um) e a aba Painel das Agências (vetor atual e quantidade
   de contas das 3 agências).
-- Docker (as 3 agências mais o frontend): `docker compose up --build`, com o
-  `RABBITMQ_URL` no `.env` da raiz. Os logs vão para `agencia/data/` por um volume.
-  (Esta parte do compose eu não cheguei a executar neste sprint.)
+- Docker (Sprint 4): `docker compose up --build -d` sobe as 3 agências, cada uma com
+  o seu volume (`dados-0/1/2`), e precisa do `TOKEN_INTERNO` no `.env` da raiz (modelo
+  em `.env.example`). O frontend sobe com `docker compose --profile web up -d`. O
+  compose do Sprint 4 não tem RabbitMQ.
+- Desde o Sprint 4, rodar as agências fora do Docker também exige o `TOKEN_INTERNO` no
+  `.env` da raiz (ou na variável de ambiente).
 
 Usuários de teste (seed, iguais nas 3 agências): `ana`/`senha-ana`,
 `bruno`/`senha-bruno`, `carla`/`senha-carla` e, desde o Sprint 3, o

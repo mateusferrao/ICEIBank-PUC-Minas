@@ -28,7 +28,11 @@ import sys
 
 from src.services.vetorial import comparar
 
-_DIR_DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+# Sprint 4: a pasta vem de DATA_DIR (a mesma das agências). Com as agências em
+# containers, cada log fica no volume da agência; copie-os para uma pasta com
+# `docker compose cp agencia-N:/dados/eventos-agencia-N.jsonl <pasta>` e rode com
+# DATA_DIR=<pasta>.
+_DIR_DADOS = os.environ.get("DATA_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
 LIMITE_PARES_IMPRESSOS = 50
 

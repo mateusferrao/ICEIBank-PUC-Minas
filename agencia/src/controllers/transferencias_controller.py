@@ -21,6 +21,7 @@ from fastapi import Header, HTTPException, Request
 from .. import config
 from ..models import TransferenciaIn, reais_para_centavos
 from ..security import UsuarioAutenticado, garantir_posse
+from ..services.conta_repository import saldo_disponivel_centavos
 from ..services.idempotencia import Idempotencia, validar_chave_cliente
 from ..services.mensageria import FalhaPublicacao, routing_key_creditar
 
@@ -36,9 +37,10 @@ def _estornar(estado, origem: dict, valor_centavos: int, detalhes: dict, motivo:
     não tivesse mudado (sem isso, o app levaria um 409 por uma transferência que
     nem aconteceu)."""
     origem["saldo_centavos"] += valor_centavos
-    estado.registro.registrar("TRANSFERENCIA_ESTORNADA", estado.relogio.evento_local(), {**detalhes, "motivo": motivo})
     if origem.get("vetor") == vetor_debito:
         origem["vetor"] = vetor_antes
+    estado.duravel.salvar()
+    estado.registro.registrar("TRANSFERENCIA_ESTORNADA", estado.relogio.evento_local(), {**detalhes, "motivo": motivo})
 
 
 def _id_mensagem(usuario: str, chave: str | None) -> str:
@@ -96,13 +98,14 @@ async def transferir(
         raise
     if chave:
         store.concluir(chave, resposta)
+    estado.duravel.salvar()  # débito, crédito local e chave gravados juntos
     return resposta
 
 
 def _validar(estado, body: TransferenciaIn, origem: dict) -> None:
     if body.idOrigem == body.idDestino:
         raise HTTPException(status_code=400, detail="Origem e destino devem ser contas diferentes.")
-    if origem["saldo_centavos"] < reais_para_centavos(body.valor):
+    if saldo_disponivel_centavos(origem) < reais_para_centavos(body.valor):
         raise HTTPException(status_code=400, detail="Saldo insuficiente.")
     # Destino na mesma agência: confere antes de debitar (antes, debitava e depois
     # estornava, o que deixava um débito e um estorno no extrato à toa).
@@ -143,6 +146,10 @@ async def _executar(estado, body: TransferenciaIn, origem: dict, valor_centavos:
     vetor_debito = estado.relogio.evento_local()
     origem["saldo_centavos"] -= valor_centavos
     origem["vetor"] = vetor_debito
+    # Sem salvar() aqui (Sprint 4): quem chama grava UMA vez, junto com a chave de
+    # idempotência. Este caminho (débito + RabbitMQ) é o do Sprint 2 e sai na
+    # Parte C; a janela de queda durante o publish é justamente o defeito que o
+    # 2PC resolve.
     estado.registro.registrar("TRANSFERENCIA_DEBITO", vetor_debito, detalhes)
 
     # Crédito na mesma agência (o destino já foi conferido em _validar)

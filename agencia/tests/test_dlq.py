@@ -80,14 +80,15 @@ def _transferir(origem, valor=20):
     return origem.post("/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": valor})
 
 
-def test_conta_ausente_apos_reinicio_tenta_3_vezes_e_vai_para_a_dlq(rede):
+def test_conta_ausente_tenta_3_vezes_e_vai_para_a_dlq(rede):
+    # Sprint 4: as contas agora sobrevivem ao reinício (estado em disco), então a
+    # conta ausente é simulada transferindo para uma conta que nunca existiu.
     a0, a1 = rede.subir(0), rede.subir(1)
     a0.post("/contas", json={"id": 0, "saldoInicial": 100})
-    a1.post("/contas", json={"id": 1, "saldoInicial": 0})
     rede.derrubar(a1)
     _transferir(a0)
 
-    a1_nova = rede.subir(1)  # sem contas: o crédito não pode ser aplicado
+    a1_nova = rede.subir(1)  # a conta 1 não existe: o crédito não pode ser aplicado
 
     eventos = a1_nova.app.state.registro.ler_eventos()
     tipos = [e["tipo"] for e in eventos]

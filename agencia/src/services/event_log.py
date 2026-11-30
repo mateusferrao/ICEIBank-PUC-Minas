@@ -14,14 +14,18 @@ import os
 import threading
 from datetime import datetime, timezone
 
-_DIR_DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
+from .armazenamento import diretorio_dados
 
 
 class RegistroEventos:
-    def __init__(self, nome_agencia: str) -> None:
+    """Sprint 4: o arquivo fica em DATA_DIR (no Docker, o volume /dados), junto do
+    estado durável, para sobreviver quando o container é recriado."""
+
+    def __init__(self, nome_agencia: str, pasta: str | None = None) -> None:
         self.nome_agencia = nome_agencia
-        os.makedirs(_DIR_DADOS, exist_ok=True)
-        self.caminho_arquivo = os.path.join(_DIR_DADOS, f"eventos-{nome_agencia}.jsonl")
+        pasta = pasta or diretorio_dados()
+        os.makedirs(pasta, exist_ok=True)
+        self.caminho_arquivo = os.path.join(pasta, f"eventos-{nome_agencia}.jsonl")
         self._lock = threading.Lock()
 
     def registrar(self, tipo: str, timestamp_vetorial: list[int], detalhes: dict) -> dict:
@@ -36,7 +40,7 @@ class RegistroEventos:
         with self._lock:
             with open(self.caminho_arquivo, "a", encoding="utf-8") as arquivo:
                 arquivo.write(linha)
-        print(f"[Vetor {timestamp_vetorial}] {tipo} {detalhes}")
+        print(f"[Vetor {timestamp_vetorial}] {tipo} {detalhes}", flush=True)
         return evento
 
     def ler_eventos(self) -> list[dict]:
@@ -47,6 +51,12 @@ class RegistroEventos:
         with open(self.caminho_arquivo, encoding="utf-8") as arquivo:
             for linha in arquivo:
                 linha = linha.strip()
-                if linha:
+                if not linha:
+                    continue
+                try:
                     eventos.append(json.loads(linha))
+                except json.JSONDecodeError:
+                    # Linha cortada por uma queda no meio da escrita (o log não é
+                    # gravado de forma atômica). Ignora em vez de impedir a subida.
+                    print(f"[{self.nome_agencia}] linha do log ignorada (incompleta): {linha[:80]!r}", flush=True)
         return eventos

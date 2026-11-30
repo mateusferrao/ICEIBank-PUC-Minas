@@ -39,10 +39,11 @@ def test_saque_debita_saldo(cliente):
     assert r.json()["saldo"] == 70.0
 
 
-def test_saque_maior_que_saldo_retorna_400(cliente):
+def test_saque_maior_que_saldo_retorna_422(cliente):
+    # Sprint 4 (seção 5.4, decisão S4-D8): era 400 até o Sprint 3.
     cliente.post("/contas", json={"id": 0, "saldoInicial": 10})
     r = cliente.post("/contas/0/sacar", json={"valor": 50})
-    assert r.status_code == 400
+    assert r.status_code == 422
     assert "insuficiente" in r.json()["detail"].lower()
 
 

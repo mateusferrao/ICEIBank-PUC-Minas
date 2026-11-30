@@ -1,12 +1,11 @@
 """Emite e valida os tokens JWT (Parte F).
 
-Há dois tipos de token:
-- "usuario": identifica uma pessoa logada (o campo `sub` é o username). É o que o
-  frontend e o app usam.
-- "svc" (serviço): identifica uma agência (`sub` = "agencia-N"). Existia no
-  Sprint 1 para a chamada REST entre agências, saiu no Sprint 2 (o crédito passou
-  a ir pelo RabbitMQ) e volta no Sprint 3 para as mensagens do Bully, que são HTTP
-  entre agências. Dura 60 s, porque é gerado a cada mensagem.
+O token "usuario" identifica uma pessoa logada (o campo `sub` é o username). É o
+que o frontend e o app usam.
+
+O token de serviço ("svc"), usado pelo Bully no Sprint 3, saiu no Sprint 4: as
+rotas internas passaram a usar o segredo compartilhado x-token-interno, como pede
+o roteiro (decisão S4-D4, ver security.exigir_token_interno).
 """
 from datetime import datetime, timedelta, timezone
 
@@ -28,16 +27,6 @@ def emitir_token_usuario(usuario: str, minutos: int | None = None, papel: str = 
         "papel": papel,
         "iat": _agora(),
         "exp": _agora() + timedelta(minutes=minutos),
-    }
-    return jwt.encode(payload, config.JWT_SECRET, algorithm=config.JWT_ALGORITMO)
-
-
-def emitir_token_servico(id_agencia: int) -> str:
-    payload = {
-        "sub": f"agencia-{id_agencia}",
-        "tipo": "svc",
-        "iat": _agora(),
-        "exp": _agora() + timedelta(seconds=config.TOKEN_SERVICO_SEGUNDOS),
     }
     return jwt.encode(payload, config.JWT_SECRET, algorithm=config.JWT_ALGORITMO)
 

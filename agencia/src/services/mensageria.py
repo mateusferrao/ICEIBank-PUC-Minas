@@ -195,3 +195,23 @@ class AioPikaBroker:
         if self._conexao is not None:
             await self._conexao.close()
             self._conexao = None
+
+
+class BrokerAusente:
+    """Sprint 4 (transição): sem RABBITMQ_URL, a agência sobe assim mesmo (o
+    docker-compose do Sprint 4 não tem RabbitMQ). Uma transferência entre agências
+    pelo caminho antigo é recusada com 503 e o débito é estornado. A partir da
+    Parte C (2PC), as transferências não usam mais o broker."""
+
+    async def iniciar(self, id_agencia: int, handler: Handler) -> None:
+        print(f"[Agência {id_agencia}] RABBITMQ_URL não definida: agência sem mensageria.")
+
+    async def publicar(self, routing_key: str, mensagem: dict, message_id: str) -> None:
+        raise FalhaPublicacao("RabbitMQ não configurado")
+
+    async def fechar(self) -> None:
+        return None
+
+
+def broker_padrao():
+    return AioPikaBroker() if os.environ.get("RABBITMQ_URL") else BrokerAusente()

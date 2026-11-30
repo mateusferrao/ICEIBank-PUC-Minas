@@ -222,6 +222,8 @@ __marimo__/
 
 # ICEIBank - runtime e ambiente
 agencia/data/
+# Sprint 4: pacotes .zip das Lambdas (gerados) e marcadores de falha
+serverless/build/
 agencia/build/
 agencia/.venv/
 .venv/

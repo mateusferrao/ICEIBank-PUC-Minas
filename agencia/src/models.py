@@ -40,7 +40,9 @@ def _positivo_em_centavos(valor: float) -> float:
 
 class CriarContaIn(BaseModel):
     id: int = Field(..., ge=0, description="Identificador da conta (define a agência por id % 3)")
-    nomeAluno: str | None = None
+    # Sprint 4: com tamanho máximo, porque o nome vai para o estado gravado em
+    # disco a cada mudança (um nome gigante deixaria toda gravação lenta).
+    nomeAluno: str | None = Field(None, max_length=100)
     saldoInicial: float = Field(0, ge=0, le=_VALOR_MAXIMO, allow_inf_nan=False, description="Saldo inicial em reais")
 
 

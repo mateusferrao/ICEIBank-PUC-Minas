@@ -57,7 +57,7 @@ void main() {
     });
 
     test('erro HTTP vira ApiErro com o detail da agência', () async {
-      final api = apiCom({0: (_) => json(400, {'detail': 'Saldo insuficiente.'})});
+      final api = apiCom({0: (_) => json(422, {'detail': 'Saldo insuficiente.'})});
       await expectLater(
           api.sacar(0, 10), throwsA(isA<ApiErro>().having((e) => e.mensagem, 'mensagem', 'Saldo insuficiente.')));
     });

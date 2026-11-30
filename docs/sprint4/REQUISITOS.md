@@ -7,7 +7,7 @@ Cada item tem:
 - a fase do plano em que é feito;
 - o status.
 
-Quando o status é `[x]`, ele aponta para a prova: o teste ou o relatório em `docs/sprint4/e2e/`.
+Quando o status é `[x]`, ele aponta para a prova: o teste (`agencia/tests/`) ou o relatório E2E em `docs/sprint4/e2e/`, gerado pelos roteiros em `e2e/`.
 
 Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva (explicada no item).
 
@@ -18,12 +18,14 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | G1 | Backend continua em Python (mesma linguagem do Sprint 1); código Node do roteiro só como referência | 2.2 | todas | [ ] |
 | G2 | App Flutter não quebra: trata 2PC mais lento, 422 (ABORT, com motivos) e 503 | 2.2, S4-D9 | 3 | [ ] |
 | G3 | Backend dos Sprints 1-3 reorganizado, não descartado (login, JWT, posse, sync, Bully, renúncia continuam) | 4 | todas | [ ] |
-| G4 | JWT continua nas rotas públicas | 4.1 | 1 | [ ] |
-| G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [ ] |
+| G4 | JWT continua nas rotas públicas | 4.1 | 1 | [x] JWT continua nas rotas de conta (`docs/sprint4/e2e/fase1-parte-a.md` #3; `tests/test_auth.py`) |
+| G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
 | G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [ ] |
 | G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [ ] |
 | G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [ ] |
-| G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [ ] |
+| G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #1 |
+| G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [ ] |
+| G11 | Tabela "comando do roteiro → comando deste projeto" (JWT, corpo da conta, `$env:TOKEN_INTERNO`) para o professor repetir as tarefas | DECISOES | 7 | [ ] |
 
 ## NG - O que o sprint deliberadamente não resolve (documentar, não implementar)
 
@@ -38,22 +40,22 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| A1 | Config por variáveis de ambiente: `AGENCIA_ID`, `DATA_DIR`, `TOKEN_INTERNO`, hosts das agências pelo nome do serviço | 5.1 | 1 | [ ] |
-| A2 | Estado durável num único arquivo por agência (`contas`, `coordenacoes`, `participacoes`) | 5.2 | 1 | [ ] |
-| A3 | Gravação atômica: temporário → `fsync` → `rename` | 5.2 | 1 | [ ] |
-| A4 | `saldoDisponivel = saldo − reservado`; a resposta da conta mostra `reservado` e `disponivel` | 5.3, 5.4 | 1 | [ ] |
-| A5 | Todo endpoint que muda saldo grava o estado | 5.4 | 1 | [ ] |
-| A6 | Saque respeita o disponível: 422 (S4-D8) | 5.4 | 1 | [ ] |
-| A7 | Rotas internas exigem `x-token-interno`; 401 sem ele ou com valor errado | 5.5 | 1 | [ ] |
-| A8 | Chamadas internas (Bully e 2PC) levam o token automaticamente | 5.5, 6.4 | 1 | [ ] |
-| A9 | `GET /bully/lider` continua público | 5.5 | 1 | [ ] |
-| A10 | `Dockerfile` (`DATA_DIR=/dados`, `VOLUME /dados`) e `.dockerignore` | 5.6 | 1 | [ ] |
-| A11 | `docker-compose.yml`: 3 agências, volumes nomeados `dados-0/1/2`, `restart: on-failure`, `TOKEN_INTERNO` obrigatório, `FALHA_2PC_N`, variáveis AWS, profile `nuvem` | 5.7 | 1 | [ ] |
-| A12 | `.env` (não versionado) e `.env.example` (versionado, sem segredo) | 5.7, 10.6 | 1 | [ ] |
-| A13 | A agência não sobe sem `AGENCIA_ID` válido ou sem `TOKEN_INTERNO` | 5.8 | 1 | [ ] |
+| A1 | Config por variáveis de ambiente: `AGENCIA_ID`, `DATA_DIR`, `TOKEN_INTERNO`, hosts das agências pelo nome do serviço | 5.1 | 1 | [x] `config.py` (`PORTA_BASE`, `AGENCIAS_HOSTS`, `AGENCIA_URL_<id>`, `token_interno()`), `armazenamento.diretorio_dados()`; `docs/sprint4/e2e/fase1-parte-a.md` #2 |
+| A2 | Estado durável num único arquivo por agência (`contas`, `coordenacoes`, `participacoes`) | 5.2 | 1 | [x] `services/armazenamento.py`; `tests/test_armazenamento.py`; `docs/sprint4/e2e/fase1-parte-a.md` #6 |
+| A3 | Gravação atômica: temporário → `fsync` → `rename` | 5.2 | 1 | [x] `EstadoDuravel.salvar`; `test_temporario_pela_metade_nao_estraga_o_estado`; `docs/sprint4/e2e/fase1-parte-a.md` #20 |
+| A4 | `saldoDisponivel = saldo − reservado`; a resposta da conta mostra `reservado` e `disponivel` | 5.3, 5.4 | 1 | [x] `conta_para_resposta`; `test_conta_mostra_reservado_e_disponivel`; `docs/sprint4/e2e/fase1-parte-a.md` #3 |
+| A5 | Todo endpoint que muda saldo grava o estado: criar conta, depositar, sacar, sincronizar, transferência (caminho antigo nas Fases 1-2; 2PC depois) | 5.4 | 1 | [x] um `salvar()` por handler, depois do saldo e da chave (revisão técnica B2 corrigida); `docs/sprint4/e2e/fase1-parte-a.md` #8-9 |
+| A6 | Saque respeita o disponível: 422 (S4-D8) | 5.4 | 1 | [x] `_aplicar` (422); `test_saque_respeita_o_disponivel_e_responde_422`; `docs/sprint4/e2e/fase1-parte-a.md` #18 |
+| A7 | Rotas internas exigem `x-token-interno`; 401 "Token interno ausente ou inválido." sem ele ou com valor errado; 200 só com ele (sem JWT); JWT de usuário não serve | 5.5 | 1 | [x] `security.exigir_token_interno`; `test_rota_interna_2pc_transacoes_exige_token`, `test_rotas_do_bully_exigem_token_interno`; `docs/sprint4/e2e/fase1-parte-a.md` #11-16 |
+| A8 | Chamadas internas (Bully e 2PC) levam o token automaticamente | 5.5, 6.4 | 1 | [~] Bully envia o `x-token-interno` (`docs/sprint4/e2e/fase1-parte-a.md` #26); o cliente do 2PC chega nas Fases 2-3 |
+| A9 | `GET /bully/lider` continua público | 5.5 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #17 |
+| A10 | `Dockerfile` (`DATA_DIR=/dados`, `VOLUME /dados`) e `.dockerignore` | 5.6 | 1 | [x] `agencia/Dockerfile`, `agencia/.dockerignore`; `docs/sprint4/e2e/fase1-parte-a.md` #1 |
+| A11 | `docker-compose.yml`: 3 agências, volumes nomeados `dados-0/1/2`, `restart: on-failure`, `TOKEN_INTERNO` obrigatório, `FALHA_2PC_N`, variáveis AWS, profile `nuvem` | 5.7 | 1 | [~] `docker-compose.yml` completo; o reinício `on-failure` só é exercitado pelas falhas injetadas da Parte D (Fase 4): `docker compose stop/kill` e SIGTERM não contam como falha |
+| A12 | `.env` (não versionado) e `.env.example` (versionado, sem segredo) | 5.7, 10.6 | 1 | [x] `.env.example` (com o aviso do UTF-16 no PowerShell 5.1); `.env` ignorado |
+| A13 | A agência não sobe sem `AGENCIA_ID` válido ou sem `TOKEN_INTERNO` | 5.8 | 1 | [x] `criar_app` recusa sem `AGENCIA_ID` válido e sem `TOKEN_INTERNO` (ASCII, não vazio); `test_agencia_id_invalido_impede_a_subida`, `test_token_interno_vazio_ou_nao_ascii_impede_a_subida`; `docs/sprint4/e2e/fase1-parte-a.md` #28-29 |
 | A14 | Recuperação (`recuperar()`) antes de aceitar requisições | 5.8 | 3 | [ ] |
-| A15 | Tarefa 5.9: `compose up --build`; conta em cada agência; restart mantém saldo; 401 sem token e 200 com | 5.9 | 1 | [ ] |
-| A16 | Logs de eventos também no volume (`DATA_DIR`) | 5.7 | 1 | [ ] |
+| A15 | Tarefa 5.9: `compose up --build`; conta em cada agência; restart mantém saldo; 401 sem token e 200 com | 5.9 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md`: passos 3 (adaptado: JWT e corpo do projeto), 4 e 5 no PowerShell real; prints EV1-EV3 |
+| A16 | Logs de eventos também no volume (`DATA_DIR`) | 5.7 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #6, #24 |
 
 ## B - Participante (seção 6)
 
@@ -69,8 +71,8 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | B8 | Em dúvida: pergunta ao coordenador (`/2pc/status`) periodicamente; registra `2PC_RESOLVIDA_POR_CONSULTA`; `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR` uma vez | 6.2 | 2 | [ ] |
 | B9 | Rotas internas `/2pc/preparar`, `/2pc/decidir`, `/2pc/status/{txId}`, `/2pc/transacoes` (com `vetor`) | 6.3 | 2 | [ ] |
 | B10 | Bully: COORDENADOR de ID menor recusado (já existe desde o Sprint 3; conferido por teste) | 6.4 | 2 | [ ] |
-| B11 | Bully envia o token interno | 6.4 | 1 | [ ] |
-| B12 | Tarefa 6.5: preparar `teste-1` (reserva visível), COMMIT 2× (idempotente), `teste-2` ABORT (reserva liberada, saldo igual) | 6.5 | 2 | [ ] |
+| B11 | Bully envia o token interno | 6.4 | 1 | [x] `bully._post`; `docs/sprint4/e2e/fase1-parte-a.md` #26 |
+| B12 | Tarefa 6.5: preparar `teste-1` (reserva visível), COMMIT 2× (idempotente), `teste-2` ABORT (reserva liberada, saldo igual). Feita com a agência 2 parada e também com ela no ar (aborto presumido; ver "Observações sobre o próprio roteiro" em DECISOES) | 6.5 | 2 | [ ] |
 | B13 | Vínculo com o coordenador (T1) | DECISOES | 2 | [ ] |
 
 ## C - Coordenador e nova transferência (seção 7)
@@ -100,8 +102,8 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | D2 | Cenário 2: `participante-apos-votar` → ABORT; participante resolve por consulta | 8.2 | 4 | [ ] |
 | D3 | Cenário 3: `coordenador-antes-de-decidir` → aborto presumido; reservas liberadas | 8.3 | 4 | [ ] |
 | D4 | Cenário 4: `coordenador-apos-decidir` → COMMIT entregue após reinício; cliente viu erro | 8.4 | 4 | [ ] |
-| D5 | Cenário 5: bloqueio com coordenador parado; reserva presa; saque do reservado → 422; termina ao religar | 8.5 | 4 | [ ] |
-| D6 | Invariante em todo cenário: soma dos saldos constante e nenhuma reserva presa ao final | 8 | 4 | [ ] |
+| D5 | Cenário 5: bloqueio com coordenador parado (`docker update --restart=no` antes da falha); reserva presa; saque do reservado → 422; termina ao religar | 8.5 | 4 | [ ] |
+| D6 | Invariante em todo cenário: soma dos saldos constante e nenhuma reserva presa até 30 s depois que todas as agências voltam | 8 | 4 | [ ] |
 | D7 | Registro no `RESPOSTAS.md` por cenário: feito, esperado, observado (log), invariante | 8.6 | 4 | [ ] |
 | D8 | Divergências do roteiro investigadas e documentadas | 8.6 | 4 | [ ] |
 | D9 | `participante-antes-de-aplicar` também exercitado (ponto da tabela da seção 8) | 8 | 4 | [ ] |
@@ -118,20 +120,20 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
 | F1 | Publicação da decisão no SNS, melhor esforço, timeout curto, só com `SNS_TOPIC_ARN`; `NUVEM_EVENTO_PUBLICADO` / `NUVEM_PUBLICACAO_FALHOU` | 10.3 | 5 | [ ] |
-| F2 | Lambda `gerar-comprovante` (S3 + DynamoDB condicional + `batchItemFailures`) | 10.4 | 5 | [ ] |
-| F3 | `localstack/init.sh`: tópico, fila, inscrição raw, bucket, tabela, papel, função, event source mapping | 10.5 | 5 | [ ] |
+| F2 | Lambda `gerar-comprovante` em Node (`index.mjs` do roteiro, runtime nodejs20.x): S3 + DynamoDB condicional + `batchItemFailures`; `valor` em reais | 10.4 | 5 | [ ] |
+| F3 | `localstack/init.sh` idempotente (pode rodar de novo) e com fim de linha LF: tópico, fila, inscrição raw, bucket, tabela, papel, as **duas** funções, event source mapping e o API Gateway da 2ª função | 10.5 | 5 | [ ] |
 | F4 | Serviço `localstack` no compose (profile `nuvem`, socket Docker, scripts, build) | 5.7, 10.5 | 5 | [ ] |
-| F5 | Empacotamento do `.zip` | 10.6 | 5 | [ ] |
+| F5 | Empacotamento dos dois `.zip` (Windows e Linux) | 10.6 | 5 | [ ] |
 | F6 | Comprovante de COMMIT e de ABORT no S3 e no DynamoDB | 10.6 | 5 | [ ] |
-| F7 | 2ª Lambda `consultar-comprovante` (Python), lê DynamoDB e/ou S3, 404 se não existe, atrás de API Gateway do LocalStack; testada com txId real | 10.6 | 5 | [ ] |
-| F8 | LocalStack parado: transferência conclui; `NUVEM_PUBLICACAO_FALHOU`; responder se o comprovante existe ao voltar | 10.6 | 5 | [ ] |
+| F7 | 2ª Lambda `consultar-comprovante` (Python), lê DynamoDB e/ou S3, 404 se não existe, atrás de API Gateway do LocalStack (sem erro com `Decimal`); testada com txId real | 10.6 | 5 | [ ] |
+| F8 | LocalStack parado: transferência conclui; `NUVEM_PUBLICACAO_FALHOU`; responder se o comprovante existe ao voltar. No modo do roteiro (melhor esforço, `OUTBOX=0`) não existe; com o outbox (extra) existe. As duas respostas são mostradas | 10.6 | 5-6 | [ ] |
 | F9 | Cenários 2 e 3 da Parte D repetidos com SNS ativo, sem regressão | 10.6 | 5 | [ ] |
 
 ## X - Funcionalidade adicional (seção 2.1)
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| X1 | Outbox: decisão + evento gravados juntos; publicador reenvia até confirmar; sem perda se a coordenadora cair entre decidir e publicar | 2.1, S4-D3 | 6 | [ ] |
+| X1 | Outbox: decisão + evento gravados juntos; publicador reenvia até confirmar; só marca como publicado se o tópico tem inscrição (senão o evento iria para um tópico sem fila e se perderia); sem perda se a coordenadora cair entre decidir e publicar (provado com `coordenador-apos-decidir` e SNS ligado) | 2.1, S4-D3 | 6 | [ ] |
 | X2 | Documentada no `RESPOSTAS.md`, print em `evidencias/sprint4/`, commit próprio | 2.1 | 6-7 | [ ] |
 
 ## APP - Compatibilidade do app e do frontend (S4-D9)
@@ -147,11 +149,11 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Arquivo | Seção | Fase | Status |
 |---|---|---|---|---|
-| EV1 | `compose-up.png` | 5.9 | 1 | [ ] |
-| EV2 | `persistencia-volume.png` | 5.9 | 1 | [ ] |
-| EV3 | `token-interno-401.png` | 5.9 | 1 | [ ] |
+| EV1 | `compose-up.png` | 5.9 | 1 | [x] `evidencias/sprint4/compose-up.png` |
+| EV2 | `persistencia-volume.png` | 5.9 | 1 | [x] `evidencias/sprint4/persistencia-volume.png` |
+| EV3 | `token-interno-401.png` | 5.9 | 1 | [x] `evidencias/sprint4/token-interno-401.png` |
 | EV4 | `2pc-commit.png` (com logs das duas fases) | 7.3 | 3 | [ ] |
-| EV5 | `2pc-abort.png` | 7.3 | 3 | [ ] |
+| EV5 | `2pc-abort.png` (saldos antes e depois iguais: "sem nenhum efeito residual") | 7.3 | 3 | [ ] |
 | EV6 | `falha-participante.png` | 8.2 | 4 | [ ] |
 | EV7 | `falha-coordenador.png` | 8.3 | 4 | [ ] |
 | EV8 | `bloqueio.png` | 8.5 | 4 | [ ] |
@@ -171,6 +173,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | Q-B1..B4 | Gravar antes do SIM; idempotência; não abortar sozinho; reserva | 6.6 | 2 | [ ] |
 | Q-C1..C4 | Decisão antes de comunicar; aborto presumido; coordenador = participante; 2PC × Sprint 2 | 7.4 | 3 | [ ] |
 | Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [ ] |
+| Q-E0 | Tarefa 9.2: o que cada agência mostra, quem é o coordenador, que estados aparecem (depois de uma transferência e no bloqueio) | 9.2 | 4 | [ ] |
 | Q-E1..E2 | Limpeza do estado; vetor × horário de parede | 9.3 | 4 | [ ] |
 | Q-F1..F5 | Idempotência da Lambda; `batchItemFailures`; outbox; containers × serverless; emulador × AWS real | 10.7 | 5 | [ ] |
 
@@ -178,7 +181,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Mensagem | Conteúdo | Seção | Status |
 |---|---|---|---|---|
-| CM1 | `feat(sprint4): persistencia atomica, containers e rotas internas protegidas` | Parte A | 5.9 | [ ] |
+| CM1 | `feat(sprint4): persistencia atomica, containers e rotas internas protegidas` | Parte A | 5.9 | [x] |
 | CM2 | `feat(2pc): participante com reserva de fundos, idempotencia e resolucao de duvida` | Parte B | 6.5 | [ ] |
 | CM3 | `feat(2pc): coordenador com decisao duravel, reentrega e aborto presumido` | Parte C | 7.3 | [ ] |
 | CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [ ] |

@@ -1,8 +1,9 @@
 """Controller de contas (Parte C): criar, consultar, depositar, sacar.
 
 Toda operação que muda o estado ganha um timestamp do relógio vetorial e é
-gravada no event log. As contas ficam em memória (no ContaRepository dentro do
-app.state).
+gravada no event log. Sprint 4: as contas ficam no estado durável, e toda
+mudança chama `estado.duravel.salvar()` UMA vez, depois de mexer no saldo e na
+chave de idempotência, e antes de responder (gravação atômica, seção 5.2).
 
 Deixei os endpoints como `async def` de propósito. Assim eles rodam no event loop
 único do Uvicorn, sem threadpool, e como não tem `await` entre ler e escrever o
@@ -17,6 +18,7 @@ from .. import config
 from ..models import (CriarContaIn, SincronizarIn, TransferenciaIn, ValorIn, centavos_para_reais,
                       reais_para_centavos)
 from ..security import UsuarioAutenticado, garantir_posse
+from ..services.conta_repository import saldo_disponivel_centavos
 from ..services.idempotencia import Idempotencia, validar_chave_cliente
 from ..services.vetorial import comparar
 
@@ -33,6 +35,10 @@ def conta_para_resposta(conta: dict, vetor: list[int] | None = None) -> dict:
         "id": conta["id"],
         "nomeAluno": conta.get("nomeAluno"),
         "saldo": centavos_para_reais(conta["saldo_centavos"]),
+        # Sprint 4 (seção 5.4): quanto está travado por transferências 2PC em
+        # andamento e quanto pode ser gasto agora.
+        "reservado": centavos_para_reais(conta.get("reservado_centavos", 0)),
+        "disponivel": centavos_para_reais(saldo_disponivel_centavos(conta)),
         "vetorAtual": list(vetor if vetor is not None else (conta.get("vetor") or [0] * config.NUMERO_AGENCIAS)),
     }
     if conta.get("dono") is not None:
@@ -66,8 +72,10 @@ def _chave(usuario: str, id_conta: int, chave: str) -> str:
     return f"op:{usuario}:{id_conta}:{chave}"
 
 
-def _impressao(tipo: str, valor_centavos: int, id_destino: int | None = None) -> tuple:
-    return (tipo, valor_centavos, id_destino)
+def _impressao(tipo: str, valor_centavos: int, id_destino: int | None = None) -> list:
+    # Lista, não tupla: é assim que ela volta do arquivo de estado (JSON) depois de
+    # um reinício, e a comparação precisa continuar valendo.
+    return [tipo, valor_centavos, id_destino]
 
 
 def _reenvio(estado, chave: str | None, impressao: tuple) -> dict | None:
@@ -81,7 +89,7 @@ def _reenvio(estado, chave: str | None, impressao: tuple) -> dict | None:
         # 409 que NÃO é conflito de vetor: o app distingue pelo campo `codigo`.
         return JSONResponse(status_code=409, content={
             "detail": "Operação com esta chave ainda em andamento.", "codigo": "EM_ANDAMENTO"})
-    if registro.get("impressao") != impressao:
+    if list(registro.get("impressao") or []) != list(impressao):
         raise HTTPException(status_code=422, detail="Esta Idempotency-Key já foi usada para outra operação.")
     return registro["resposta"]
 
@@ -106,9 +114,11 @@ async def criar_conta(request: Request, body: CriarContaIn, usuario: UsuarioAute
         "nomeAluno": body.nomeAluno or config.USUARIOS.get(usuario, {}).get("nome", usuario),
         "dono": usuario,
         "saldo_centavos": reais_para_centavos(body.saldoInicial),
+        "reservado_centavos": 0,
         "vetor": ts,
     }
     estado.contas.salvar(conta)
+    estado.duravel.salvar()
     estado.registro.registrar(
         "CRIAR_CONTA", ts, {"id": body.id, "nomeAluno": body.nomeAluno, "saldoInicial": body.saldoInicial}
     )
@@ -157,11 +167,14 @@ def _obter_minha(estado, id: int, usuario: str) -> dict:
 
 def _aplicar(estado, conta: dict, valor_reais: float, sinal: int) -> tuple[list[int], dict]:
     """Aplica depósito (sinal=+1) ou saque (-1) e devolve (vetor, detalhes) para o
-    log. Quem chama guarda a chave de idempotência ANTES de gravar no log: se a
-    gravação falhar, um reenvio não aplica a operação de novo."""
+    log. Quem chama guarda a chave de idempotência e grava o estado ANTES de
+    escrever no log: se algo falhar depois, um reenvio não aplica de novo.
+
+    Sprint 4 (seção 5.4, decisão S4-D8): o saque olha o saldo DISPONÍVEL (saldo
+    menos o reservado por transferências 2PC em andamento) e responde 422."""
     valor_centavos = reais_para_centavos(valor_reais)
-    if sinal < 0 and conta["saldo_centavos"] < valor_centavos:
-        raise HTTPException(status_code=400, detail="Saldo insuficiente.")
+    if sinal < 0 and saldo_disponivel_centavos(conta) < valor_centavos:
+        raise HTTPException(status_code=422, detail="Saldo insuficiente.")
     ts = estado.relogio.evento_local()
     conta["saldo_centavos"] += sinal * valor_centavos
     conta["vetor"] = ts
@@ -184,6 +197,7 @@ async def _deposito_ou_saque(request: Request, id: int, body: ValorIn, usuario: 
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
         detalhes["idempotencyKey"] = idempotency_key
+    estado.duravel.salvar()  # saldo e chave de idempotência gravados juntos
     estado.registro.registrar(tipo, ts, detalhes)
     return resposta
 
@@ -257,11 +271,22 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
         })
 
     extra = {"tipo": body.tipo, "idempotencyKey": idempotency_key, "vetorConhecido": body.vetorConhecido}
+    if (body.tipo == "SAQUE" and conta["saldo_centavos"] >= valor_centavos
+            and saldo_disponivel_centavos(conta) < valor_centavos):
+        # Sprint 4 (decisão S4-D12): o saldo dá, mas parte dele está reservada por
+        # uma transferência 2PC que ainda não terminou. É passageiro: 409 (e não
+        # 422) para o app manter a pendência e tentar de novo em seguida.
+        return JSONResponse(status_code=409, content={
+            "detail": "Parte do saldo está reservada por uma transferência em andamento. Tente de novo em instantes.",
+            "codigo": "SALDO_RESERVADO",
+            "contaAtual": _resposta_com_vetor_do_modo(estado, conta),
+        })
     if body.tipo in ("DEPOSITO", "SAQUE"):
         ts, detalhes = _aplicar(estado, conta, body.valor, +1 if body.tipo == "DEPOSITO" else -1)
         resposta = _resposta_com_vetor_do_modo(estado, conta)
         if chave:
             estado.idempotencia.concluir(chave, resposta, impressao)
+        estado.duravel.salvar()
         estado.registro.registrar("SINCRONIZACAO_OFFLINE", ts, {**detalhes, **extra})
         return resposta
 
@@ -272,6 +297,7 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
     resposta = {**resultado["contaOrigem"], "mensagem": resultado["mensagem"]}
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
+    estado.duravel.salvar()
     estado.registro.registrar("SINCRONIZACAO_OFFLINE", estado.relogio.evento_local(),
                               {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor})
     return resposta

@@ -36,9 +36,23 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
   - JWT e regra de posse.
 
   O roteiro usa `titular` e `proximoId()`, mas avisa na seção 4.1 que o JWT continua onde está. Por isso os comandos da tarefa 5.9 (sem `Authorization`) são executados no E2E **com** o Bearer e o corpo deste projeto (`id`, `nomeAluno`, `saldoInicial`). Cada adaptação fica registrada no relatório da fase.
-- **Nomes.** `transacoes.js` vira `agencia/transacoes.py`; o print mantém o nome `transacoes-js.png`, conforme a seção 9.3.
+- **Nomes.** `transacoes.js` vira `agencia/transacoes.py`; o print mantém o nome `transacoes-js.png`, conforme as seções 4.2 e 9.2.
 - **Relógio vetorial.** O roteiro diz que ele "reinicia em zero" (seção 2, Pergunta A3). Aqui ele já era restaurado do log de eventos desde o Sprint 2 e agora também é restaurado do estado durável (regra T3). A Pergunta A3 é respondida com base nisso.
 - **Bully, seção 6.4** ("COORDENADOR de ID menor é recusado"). Já foi implementado no Sprint 3 (`bully.receber_coordenador`). Fica conferido por teste e não é reescrito.
+- **"Reorganizar, não descartar" (seção 4).** A decisão S4-D5 tira o RabbitMQ (consumer e DLQ do Sprint 2) do runtime, porque o 2PC substitui o caminho de crédito. Essa é uma interpretação do roteiro: a seção 2 diz que o problema do Sprint 2 é justamente esse caminho, e o compose da seção 5.7 não tem RabbitMQ. O código do Sprint 2 continua no histórico do git (a195975). A comparação pedida em 7.3.5 com o Sprint 2 é feita pelo teste e pelo relatório E2E do Sprint 2/3 já versionados (`test_dlq.py` e `docs/sprint3/e2e/`), que mostram o débito sem crédito.
+- **Transição nas Fases 1 e 2.** O compose do Sprint 4 já não tem RabbitMQ. Sem `RABBITMQ_URL`, a agência sobe com um broker ausente e a transferência entre agências pelo caminho antigo responde 503 e estorna o débito. Isso vale até a Fase 3, quando a transferência passa a ser 2PC. A transferência na mesma agência funciona nessas fases.
+- **Códigos de status além dos do roteiro (seção 7.2).** O roteiro prevê 200 (COMMIT), 422 (ABORT com motivos) e 503 (sem líder ou coordenador inacessível). Este projeto mantém os três e acrescenta:
+  - **400**: validação antes do 2PC (origem igual ao destino, valor inválido); era assim desde o Sprint 1.
+  - **404/403**: só quando a conta de origem é **desta** agência e não existe ou não é do usuário. É o contrato dos Sprints 1 a 3, conferido antes de abrir a transação. Quando a origem é de outra agência, quem confere é o participante, e o resultado é o do roteiro: **422 ABORT** com o motivo.
+  - **409 `EM_ANDAMENTO`**: a mesma Idempotency-Key ainda está em votação.
+  - **422 com `codigo: CHAVE_REUTILIZADA`**: mesma chave com outro corpo (regra do Sprint 3, D22). O campo `codigo` separa esse caso de um ABORT.
+  - **503 com `codigo`**: `SEM_LIDER` (nada começou) ou `RESULTADO_INCERTO` (o pedido saiu e não houve resposta; repetir com a mesma chave é seguro).
+- **Tempos.** O encaminhamento para a líder usa o timeout de 15 s do roteiro (7.2). O app espera 20 s na transferência, para não desistir antes da agência de entrada.
+- **Sem Idempotency-Key.** O txId é um `uuid4`: sem chave não há como reconhecer um reenvio, como em toda a API desde o Sprint 1.
+- **`BULLY=0` (sem eleição).** A própria agência coordena o 2PC. Isso serve aos testes de uma agência só e ao `demo-sprint2.ps1`; com o Bully ligado e sem líder, a resposta é 503 `SEM_LIDER`, como no roteiro.
+- **Unidade do valor.** O evento do comprovante e o comprovante levam `valor` em **reais**, a mesma unidade da API. Internamente o saldo continua em centavos.
+- **Prints e vídeo.** O roteiro (seção 4) pressupõe Windows com PowerShell. Aqui, os prints e o vídeo são capturas reais feitas pela IA no container Linux (Docker, PowerShell 7, `Get-Date` real). Isso é declarado no `RESPOSTAS.md` e no `evidencias/sprint4/README.md`, como no Sprint 3.
+- **Commits "ao longo das 3 semanas" (seção 4.4).** Os commits têm as datas reais em que o trabalho foi feito, sem datas fabricadas. Se o trabalho ficar concentrado em poucos dias, isso é dito no `RESPOSTAS.md`.
 
 ## Regras técnicas da revisão independente do desenho
 
@@ -68,7 +82,7 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
 14. **400 vira 422.** As asserções antigas (testes, E2E, app) são atualizadas na mesma fase da mudança. "Origem igual ao destino" continua 400, validado antes do 2PC.
 15. **Entrada por qualquer agência**, como no roteiro.
     - Origem local: a entrada confere posse e existência (404/403 como hoje).
-    - Origem remota: quem confere é o participante da origem; os motivos `ACESSO_NEGADO` e `CONTA_INEXISTENTE` viram 403 e 404.
+    - Origem remota: quem confere é o participante da origem, que vota NAO com o motivo (conta inexistente ou acesso negado). O cliente recebe **422 ABORT** com esse motivo, como no roteiro.
 16. **Reserva e vetor.**
     - Reservar ou liberar **não** muda o vetor da conta; só o COMMIT muda.
     - Na transferência via `/sincronizar`, a conferência do vetor também é feita de forma atômica no `preparar` da origem (`vetorEsperado`), e um NAO por vetor diferente vira 409.
@@ -84,6 +98,22 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
 21. **Eventos do 2PC** levam `idOrigem`, `idDestino` e `idConta`, para aparecerem no extrato. As mensagens levam `vetorEnvio`.
 22. **O caminho antigo de transferência**, que existe enquanto as Fases 1 e 2 estão em andamento, também chama `salvar()`.
 23. **`recuperar()`** é síncrono no lifespan. As entregas e o resolvedor rodam em segundo plano, com retry.
+
+## Observações sobre o próprio roteiro
+
+Pontos para avisar o professor, como pede a nota de transparência. Não são defeitos deste projeto.
+
+- **Tarefa 6.5 numa agência com o 2PC completo.** O participante em dúvida pergunta ao coordenador gravado a cada 3 s. Se a agência 2 está no ar e é da versão final, ela não conhece `teste-1` e responde ABORT ("transação desconhecida, aborto presumido", seção 7.1). Com isso, a reserva é liberada antes de a pessoa mandar o COMMIT à mão. O código de referência do roteiro faz o mesmo, porque a rota `/2pc/status` já está em `routes.js` (6.3).
+
+  Aqui a tarefa 6.5 é feita de dois jeitos:
+  - **com a agência 2 parada** (`docker compose stop agencia-2`): o participante fica em dúvida e a decisão manual é aplicada. É o resultado que o roteiro espera.
+  - **com ela no ar**: o aborto presumido aparece, e isso também é registrado.
+- **Cenário 8.5 com `restart: on-failure`.** O Docker reinicia o coordenador na hora, e ele aborta e entrega a decisão antes de dar tempo de rodar `docker compose stop`. Para um bloqueio reproduzível, a política do container da líder é trocada antes de injetar a falha (`docker update --restart=no <container>`) e restaurada depois.
+- **Cenário 8.4 e o erro que o cliente vê.** Depende da agência de entrada. Pela agência que não é líder, o cliente recebe 503 (`RESULTADO_INCERTO`). Direto na líder, a conexão cai sem resposta.
+- **Referência errada do print `bloqueio.png`.** Aponta para "seção 8.4", mas o bloqueio é o 8.5.
+- **Seção 11 ausente.** Ela é citada em 2.2, mas não existe no texto.
+- **`.env.example`.** É citado na 10.6, mas não aparece na estrutura da 4.1.
+- **Comentário do `falhas.js`.** Fala em "testes da Parte C", mas os testes de falha são da Parte D.
 
 ## Ambiente de validação (não faz parte da entrega)
 

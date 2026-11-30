@@ -154,10 +154,10 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
                                      content=b'{"tipo":"DEPOSITO","valor":1e400,"vetorConhecido":[0,0,0]}').status_code,
         "transferência sem destino": sync(0, 0, h, "TRANSFERENCIA", 1, v).status_code,
     }
-    esperado = {"sem token": 401, "conta de outro dono": 403, "Idempotency-Key com ':'": 422, "conta inexistente": 404, "saldo insuficiente": 400,
+    esperado = {"sem token": 401, "conta de outro dono": 403, "Idempotency-Key com ':'": 422, "conta inexistente": 404, "saldo insuficiente": 422,
                 "tipo inválido": 422, "vetor de tamanho errado": 422, "valor infinito": 422,
                 "transferência sem destino": 422}
-    rel.checar("erros do /sincronizar: 401, 403, 404, 400 e 422 nos casos certos", codigos == esperado, str(codigos))
+    rel.checar("erros do /sincronizar: 401, 403, 404 e 422 nos casos certos (saldo insuficiente: 422 desde o Sprint 4)", codigos == esperado, str(codigos))
     r = sync(1, 1, h, "DEPOSITO", 1, [0, 0, 0])
     rel.checar("403 não vaza saldo nem contaAtual de quem não é dono", "saldo" not in r.text and "contaAtual" not in r.text)
 

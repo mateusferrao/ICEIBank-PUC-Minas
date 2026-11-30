@@ -1,5 +1,11 @@
-"""Guarda o estado das transferências por chave de idempotência (funcionalidade
-adicional).
+"""Guarda o estado das operações por chave de idempotência (funcionalidade
+adicional do Sprint 1).
+
+Sprint 4: as chaves CONCLUIDAS ficam no estado durável (`estado.idempotencia`),
+gravadas junto com a mudança de saldo. Assim, um reenvio depois de um reinício
+devolve a resposta original em vez de aplicar de novo. As EM_ANDAMENTO ficam só
+em memória: se a agência cai no meio, a operação não terminou e a chave volta a
+ficar livre.
 
 A chave vem do cliente. Cada agência tem o seu registro em memória:
 - na agência de origem, evita aplicar o débito duas vezes se a requisição for
@@ -35,22 +41,28 @@ class Idempotencia:
     CONCLUIDA = "CONCLUIDA"
     FALHOU = "FALHOU"
 
-    def __init__(self) -> None:
+    def __init__(self, persistidos: dict[str, dict] | None = None) -> None:
         self._registros: dict[str, dict] = {}
+        self._persistidos: dict[str, dict] = persistidos if persistidos is not None else {}
 
     def obter(self, chave: str) -> dict | None:
-        return self._registros.get(chave)
+        return self._registros.get(chave) or self._persistidos.get(chave)
 
     def marcar_em_andamento(self, chave: str, contexto: dict | None = None) -> None:
         self._registros[chave] = {"status": self.EM_ANDAMENTO, "contexto": contexto}
 
-    def concluir(self, chave: str, resposta: dict, impressao: tuple | None = None) -> None:
+    def concluir(self, chave: str, resposta: dict, impressao: tuple | list | None = None) -> None:
         """`impressao` identifica a operação (Sprint 3): um reenvio com a mesma
-        chave e outra operação é recusado em vez de devolver a resposta errada."""
-        self._registros[chave] = {"status": self.CONCLUIDA, "resposta": resposta, "impressao": impressao}
+        chave e outra operação é recusado em vez de devolver a resposta errada.
+        Guardada como lista, porque é assim que ela volta do JSON depois de um
+        reinício. Quem chama grava o estado (`estado.salvar()`) em seguida."""
+        self._registros.pop(chave, None)
+        self._persistidos[chave] = {"status": self.CONCLUIDA, "resposta": resposta,
+                                    "impressao": list(impressao) if impressao is not None else None}
 
     def falhar(self, chave: str, contexto: dict) -> None:
         self._registros[chave] = {"status": self.FALHOU, "contexto": contexto}
 
     def remover(self, chave: str) -> None:
         self._registros.pop(chave, None)
+        self._persistidos.pop(chave, None)

@@ -8,7 +8,6 @@ Passe usuario=None para obter um cliente SEM autenticação (testes de 401).
 import pytest
 from fastapi.testclient import TestClient
 
-import src.services.event_log as event_log
 from src.main import criar_app
 
 
@@ -22,7 +21,7 @@ def autenticar(client: TestClient, usuario: str, senha: str) -> TestClient:
 @pytest.fixture
 def app_agencia(tmp_path, monkeypatch):
     """Fábrica: app_agencia(id, usuario, senha) -> TestClient (autenticado)."""
-    monkeypatch.setattr(event_log, "_DIR_DADOS", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))  # estado e log por teste
 
     def _criar(id_agencia: int = 0, usuario: str | None = "ana", senha: str = "senha-ana") -> TestClient:
         from tests.fakes import FakeBroker, FakeBus
@@ -71,7 +70,7 @@ class Rede:
 
 @pytest.fixture
 def rede(tmp_path, monkeypatch):
-    monkeypatch.setattr(event_log, "_DIR_DADOS", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     r = Rede()
     yield r
     r.fechar_tudo()

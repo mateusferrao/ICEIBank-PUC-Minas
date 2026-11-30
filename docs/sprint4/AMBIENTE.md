@@ -11,10 +11,22 @@
 - **Python 3.11** em `agencia/.venv`, para os testes (`pytest`) e para os scripts `transacoes.py`, `mesclar_logs.py` e `historico_lideranca.py`.
 - **Flutter** e o emulador Android para o app, como no Sprint 3.
 - O **RabbitMQ não é mais necessário** (S4-D5).
+- **Criar o `.env` no Windows PowerShell 5.1.** Use `Copy-Item .env.example .env` e edite no editor. Não use `"TOKEN_INTERNO=x" > .env`, que grava em UTF-16; o docker compose não lê esse arquivo e responde "required variable TOKEN_INTERNO is missing".
+- **Usar o token nos comandos do roteiro.** O docker compose lê o `.env` sozinho, mas o PowerShell não. Para os comandos que mandam o `x-token-interno` (tarefas 5.9 e 6.5), carregue o token antes:
+  ```powershell
+  $env:TOKEN_INTERNO = ((Get-Content .env | Where-Object { $_ -like 'TOKEN_INTERNO=*' }) -split '=', 2)[1].Trim('"', "'")
+  $h = @{ "x-token-interno" = $env:TOKEN_INTERNO }
+  ```
+- **Esperar a agência voltar depois de `docker compose restart`.** O processo leva alguns segundos para subir de novo:
+  ```powershell
+  do { Start-Sleep -Milliseconds 500 } until ($(try { Invoke-RestMethod -Uri "http://localhost:4000/health" -TimeoutSec 2 } catch { $null }))
+  ```
 
 ## 2. Ambiente de validação da IA (container Linux)
 
-Aqui são executados os testes, os E2E e a geração de prints e vídeo. É montado por `docs/sprint4/ambiente-container.sh`, que é idempotente.
+Aqui são executados os testes, os E2E e a geração de prints e vídeo. Ele é montado por `docs/sprint4/ambiente-container.sh`, que é idempotente. O script **supõe** que o PowerShell, o Flutter, o Chromium/Playwright, o Xvfb, o ImageMagick e o ffmpeg já estão instalados, como no ambiente do Sprint 3 (`docs/sprint3/AMBIENTE.md`). Ele mesmo instala ou sobe o Docker, a imagem base com a CA, o encaminhador do proxy, as imagens do LocalStack e o venv.
+
+As saídas reais que provam cada item da tabela abaixo estão em `docs/sprint4/e2e/fase0-ambiente.md`.
 
 | Item | Versão / origem |
 |---|---|
@@ -35,7 +47,7 @@ O container sai para a internet por um proxy que intercepta o TLS e usa uma CA p
    - No Windows, a tag continua sendo a imagem oficial.
 2. **Encaminhador do proxy.** Um `socat` em `172.17.0.1:3128` encaminha para o proxy da sessão.
    - Só o container do LocalStack usa, para ativar a licença em `api.localstack.cloud`.
-   - Os valores entram por um override de compose em `e2e/validacao/`, também só deste ambiente.
+   - Os valores (`HTTPS_PROXY` e o bundle de CAs) entram no LocalStack por um override de compose em `e2e/validacao/`, também só deste ambiente. Ele é criado na Fase 5.
 3. **Rede liberada.** Um ambiente próprio da sessão, "iceibank-puc-minas", libera:
    - `api.localstack.cloud`, `docs.localstack.cloud`, `www.localstack.cloud`, `localstack.cloud` e `assets.localstack.cloud`;
    - `d2glxqk2uabbnd.cloudfront.net`, o CDN das camadas do `public.ecr.aws`, de onde vêm as imagens de runtime da Lambda.
@@ -66,4 +78,5 @@ Fontes: `docs.localstack.cloud/llms-full.txt` e `www.localstack.cloud/pricing`, 
   - `http://localhost:4566/_aws/execute-api/<apiId>/<stage>/<path>`.
 
   Usamos o segundo, porque não depende de DNS.
-- **Plano Hobby.** É gratuito, para uso não comercial, com "nível de emulação semelhante à antiga Community". A página de preços lista SNS, SQS, Lambda, DynamoDB, S3 e API Gateway REST na comparação dos planos. A disponibilidade deles com a licença do aluno foi conferida **na prática**, nas Fases 0 e 5.
+- **Plano Hobby.** A página de preços diz: "For hobbyists & other non-commercial usage. Free", e no FAQ: "The Hobby plan offers a similar level of AWS service emulation as the legacy Community edition". A tabela de comparação lista, entre outros, "Amazon Simple Notification Service (SNS)", "Amazon Simple Queue Service (SQS)", "AWS Lambda", "Amazon DynamoDB", "Amazon API Gateway REST API" e "Amazon S3". O texto extraído da página não deixa claro em que coluna cada serviço está.
+- **O que vale é a prática.** Os serviços foram conferidos com a licença do aluno: Lambda e S3 na Fase 0; SNS, SQS, DynamoDB e API Gateway na Fase 5.

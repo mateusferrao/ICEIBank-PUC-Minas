@@ -56,8 +56,11 @@ class Cluster:
         fonte do historico_lideranca.py). Só faz sentido no container de validação,
         antes de cada roteiro E2E."""
         DADOS.mkdir(exist_ok=True)
-        for f in DADOS.glob("*.jsonl"):
-            f.unlink()
+        # Sprint 4: o estado durável (contas, transações) e os marcadores de falha
+        # também ficam aqui e sobrevivem ao reinício; cada roteiro começa do zero.
+        for padrao in ("*.jsonl", "estado-agencia-*.json", "estado-agencia-*.json.tmp", "falha-*"):
+            for f in DADOS.glob(padrao):
+                f.unlink()
 
     @staticmethod
     def limpar_filas() -> None:
@@ -157,8 +160,9 @@ def esperar(condicao, timeout: float = 10, passo: float = 0.1, descricao: str = 
 class Relatorio:
     """Junta as verificações de um roteiro E2E e grava um Markdown."""
 
-    def __init__(self, titulo: str):
+    def __init__(self, titulo: str, ambiente: str = "docs/sprint3/AMBIENTE.md"):
         self.titulo = titulo
+        self.ambiente = ambiente
         self.linhas: list[tuple[str, bool, str]] = []
         self.notas: list[str] = []
         self.anexos: list[tuple[str, str]] = []
@@ -187,7 +191,7 @@ class Relatorio:
             f"# {self.titulo}",
             "",
             f"Execução real em {self.inicio:%d/%m/%Y %H:%M:%S} até {fim:%H:%M:%S} (America/Sao_Paulo), "
-            "no container Linux de validação. Ambiente: docs/sprint3/AMBIENTE.md.",
+            f"no container Linux de validação. Ambiente: {self.ambiente}.",
             "",
             f"**Resultado: {len(self.linhas) - self.falhas}/{len(self.linhas)} verificações OK.**",
             "",
@@ -205,4 +209,23 @@ class Relatorio:
         for titulo, texto in self.anexos:
             partes += ["", f"## {titulo}", "", "```", texto, "```"]
         caminho.parent.mkdir(parents=True, exist_ok=True)
-        caminho.write_text("\n".join(partes) + "\n", encoding="utf-8")
+        texto = "\n".join(partes) + "\n"
+        # Sprint 4: os segredos do .env (token interno, token do LocalStack) nunca
+        # vão para um relatório versionado, mesmo que apareçam numa saída anexada.
+        for segredo in _segredos_do_env():
+            texto = texto.replace(segredo, "<segredo do .env>")
+        caminho.write_text(texto, encoding="utf-8")
+
+
+def _segredos_do_env() -> list[str]:
+    arquivo = RAIZ / ".env"
+    if not arquivo.exists():
+        return []
+    valores = []
+    for linha in arquivo.read_text(encoding="utf-8").splitlines():
+        if "=" in linha and not linha.lstrip().startswith("#"):
+            chave, valor = linha.split("=", 1)
+            valor = valor.strip().strip('"').strip("'")
+            if "TOKEN" in chave.upper() and len(valor) >= 4:
+                valores.append(valor)
+    return valores

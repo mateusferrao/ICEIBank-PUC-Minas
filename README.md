@@ -1,6 +1,12 @@
 # ICEIBank
 
-> **Estado atual: Sprint 3** (eleição de líder com Bully, heartbeat e failover, app
+> **Em andamento: Sprint 4** (2PC coordenado pela líder, estado persistido em disco,
+> agências em containers Docker e nuvem local com LocalStack). Roteiro, requisitos,
+> decisões e testes de ponta a ponta em [`docs/sprint4/`](docs/sprint4/); evidências em
+> [`evidencias/sprint4/`](evidencias/sprint4/). Para subir: copie `.env.example` para
+> `.env`, defina `TOKEN_INTERNO` e rode `docker compose up --build -d`.
+>
+> **Último sprint entregue: Sprint 3** (eleição de líder com Bully, heartbeat e failover, app
 > Flutter offline-first e, como funcionalidade adicional, a renúncia da líder).
 > - **Como executar** (agências, app Flutter, demonstração `agencia/demo-sprint3.ps1`),
 >   respostas às perguntas, desvios e dívidas: [`RESPOSTAS.md`](RESPOSTAS.md).

@@ -2,15 +2,15 @@
 
 - get_current_user: exige um token de usuário válido e devolve o username.
 - garantir_posse: é a autorização, a operação só vale para o dono da conta.
-- get_agencia_servico: exige um token de serviço (tipo "svc") e devolve o id da
-  agência que mandou a mensagem. Usado nas rotas internas do Bully.
+- exigir_token_interno: rotas internas (Bully e 2PC, Sprint 4). Exige o segredo
+  compartilhado entre as agências no cabeçalho x-token-interno (seção 5.5).
 
 Token faltando, inválido ou expirado sempre resulta em HTTP 401.
 """
-import re
+import hmac
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import config
@@ -40,12 +40,17 @@ async def get_current_user(cred: _CredOpcional) -> str:
     return _decodificar_ou_401(cred, "usuario")["sub"]
 
 
-async def get_agencia_servico(cred: _CredOpcional) -> int:
-    payload = _decodificar_ou_401(cred, "svc", config.TOKEN_SERVICO_TOLERANCIA_SEGUNDOS)
-    casamento = re.fullmatch(r"agencia-([0-9]{1,3})", str(payload.get("sub", "")))
-    if casamento is None:
-        raise HTTPException(status_code=401, detail="Token de serviço sem agência válida.")
-    return int(casamento.group(1))
+async def exigir_token_interno(
+    x_token_interno: Annotated[str | None, Header(alias="x-token-interno")] = None,
+) -> None:
+    """Sprint 4 (S4-D4): substitui o JWT de serviço do Sprint 3. A comparação usa
+    hmac.compare_digest, que leva o mesmo tempo acerte ou erre, para não deixar
+    alguém descobrir o segredo medindo o tempo da resposta."""
+    esperado = config.token_interno()
+    if not x_token_interno or not esperado or not hmac.compare_digest(
+        x_token_interno.encode("utf-8"), esperado.encode("utf-8")
+    ):
+        raise HTTPException(status_code=401, detail="Token interno ausente ou inválido.")
 
 
 async def get_operador(cred: _CredOpcional) -> str:
@@ -65,5 +70,5 @@ def garantir_posse(conta: dict, usuario: str) -> None:
 
 
 UsuarioAutenticado = Annotated[str, Depends(get_current_user)]
-AgenciaAutenticada = Annotated[int, Depends(get_agencia_servico)]
+TokenInterno = Annotated[None, Depends(exigir_token_interno)]
 OperadorAutenticado = Annotated[str, Depends(get_operador)]

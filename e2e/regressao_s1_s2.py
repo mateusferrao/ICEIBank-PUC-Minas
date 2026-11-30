@@ -148,8 +148,9 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     rel.checar("saques de 0,10 e 0,20 -> 124,90 e 124,70 (sem erro de ponto flutuante)",
                r1.json().get("saldo") == 124.9 and r2.json().get("saldo") == 124.7, f"{r1.text} {r2.text}")
     r = httpx.post(f"{url(0)}/contas/0/sacar", json={"valor": 1000}, headers=h(ana))
-    rel.checar("saque acima do saldo -> 400 'Saldo insuficiente.'",
-               r.status_code == 400 and r.json()["detail"] == "Saldo insuficiente.")
+    # Sprint 4 (S4-D8): saque acima do disponível passou de 400 para 422.
+    rel.checar("saque acima do saldo -> 422 'Saldo insuficiente.'",
+               r.status_code == 422 and r.json()["detail"] == "Saldo insuficiente.")
     r = httpx.post(f"{url(0)}/contas/0/depositar", json={"valor": -5}, headers=h(ana))
     rel.checar("depósito negativo -> 422", r.status_code == 422)
 
@@ -200,17 +201,19 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     # --- destino fora do ar: mensagem retida --------------------------------
     vetor_antes = httpx.get(f"{url(1)}/health").json()["vetor"]
     c.derrubar(1)
-    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 4, "valor": 5}, headers=h(ana))
-    rel.checar("agência 1 fora do ar: transferência 0->4 ainda responde 200", r.status_code == 200)
+    # Sprint 4: as contas sobrevivem ao reinício (estado em disco). A conta ausente
+    # da DLQ passa a ser a 7, que nunca existiu (antes era a 4, que sumia da memória).
+    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 7, "valor": 5}, headers=h(ana))
+    rel.checar("agência 1 fora do ar: transferência 0->7 ainda responde 200", r.status_code == 200)
     linha = linha_fila("fila-agencia-1", "1")
     rel.checar("ver_filas.py mostra 1 mensagem retida em fila-agencia-1", linha.split()[1:2] == ["1"], linha.strip())
 
-    # --- volta sem a conta (memória) -> 3 tentativas -> DLQ -----------------
+    # --- volta (a conta 7 não existe) -> 3 tentativas -> DLQ ----------------
     c.subir(1)
     vetor_depois = httpx.get(f"{url(1)}/health").json()["vetor"]
     rel.checar("agência 1 reiniciada reconstrói o relógio do log (vetor não volta a zero)",
                all(b >= a for a, b in zip(vetor_antes, vetor_depois)), f"{vetor_antes} -> {vetor_depois}")
-    esperou(rel, "agência 1 volta sem a conta 4 (memória) e a mensagem vai para a DLQ",
+    esperou(rel, "agência 1 volta, a conta 7 não existe e a mensagem vai para a DLQ",
             lambda: any(e["tipo"] == "CREDITO_REMOTO_DLQ" for e in eventos(1)), timeout=15)
     tentativas = [e for e in eventos(1) if e["tipo"] == "CREDITO_REMOTO_FALHOU"]
     rel.checar("3 tentativas (CREDITO_REMOTO_FALHOU) antes da DLQ", len(tentativas) == 3, str(len(tentativas)))
@@ -221,7 +224,7 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     m = subprocess.run([str(PYTHON), "mesclar_logs.py"], cwd=AGENCIA, capture_output=True, text=True)
     causais = re.search(r"Pares CAUSAIS .*\((\d+)\)", m.stdout)
     concorrentes = re.search(r"Pares de eventos CONCORRENTES .*\((\d+)\)", m.stdout)
-    rel.checar("mesclar_logs.py: 1 par causal débito->crédito (o 0->1; o 0->4 foi para a DLQ) com o messageId certo",
+    rel.checar("mesclar_logs.py: 1 par causal débito->crédito (o 0->1; o 0->7 foi para a DLQ) com o messageId certo",
                m.returncode == 0 and causais and causais.group(1) == "1" and mid in m.stdout,
                causais.group(0) if causais else m.stderr[-200:])
     rel.checar("mesclar_logs.py lista a seção de pares concorrentes", bool(concorrentes),
@@ -229,10 +232,10 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
 
     # --- conciliação final de saldos ------------------------------------------
     finais = {0: saldo(0, 0, ana), 3: saldo(0, 3, ana), 1: saldo(1, 1, bruno), 4: saldo(1, 4, bruno)}
-    rel.checar("conciliação: conta 0 = 100+25-0,1-0,2-20-30-5 = 69,70 (o débito do 0->4 não volta: dívida do Sprint 2); "
-               "conta 3 = 50+20 = 70; contas 1 e 4 não existem mais depois do reinício da agência 1 (contas em memória; "
-               "a conta 1 tinha 10+30 = 40, conferido antes do reinício)",
-               finais == {0: 69.7, 3: 70.0, 1: None, 4: None}, str(finais))
+    rel.checar("conciliação: conta 0 = 100+25-0,1-0,2-20-30-5 = 69,70 (o débito do 0->7 não volta: dívida do Sprint 2, "
+               "resolvida pelo 2PC na Fase 3); conta 3 = 50+20 = 70; conta 1 = 10+30 = 40 e conta 4 = 0, mantidas "
+               "depois do reinício da agência 1 (estado em disco, Sprint 4)",
+               finais == {0: 69.7, 3: 70.0, 1: 40.0, 4: 0.0}, str(finais))
 
 
 def main(caminho_relatorio: str | None) -> int:

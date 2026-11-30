@@ -4,6 +4,10 @@ O mesmo código roda 3 vezes, identificado pela variável de ambiente AGENCIA_ID
 Cada processo mantém seu próprio estado em memória (contas, relógio vetorial,
 registro de eventos), guardado em `app.state`.
 
+Sprint 4: o estado (contas, transações, chaves de idempotência) fica em disco,
+num arquivo por agência em DATA_DIR (ver services/armazenamento.py). Sem a
+variável TOKEN_INTERNO (segredo das rotas internas) a agência não sobe.
+
 Executar:
     AGENCIA_ID=0 uvicorn src.main:app --port 4000
     AGENCIA_ID=1 uvicorn src.main:app --port 4001
@@ -22,19 +26,21 @@ import traceback
 
 from .respostas import JSONResponseUTF8
 
-from . import config
+# O .env da raiz do repositório (fora do Git) é lido antes de tudo: dele vêm o
+# TOKEN_INTERNO e, se houver, o RABBITMQ_URL.
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+
+from . import config  # noqa: E402
 from .controllers.creditos_consumer import criar_handler
 from .routes import registrar_rotas
+from .services.armazenamento import EstadoDuravel
 from .services.conta_repository import ContaRepository
 from .services.event_log import RegistroEventos
 from .services.idempotencia import Idempotencia
 from .services.bully import TIPOS_BULLY, ServicoBully
-from .services.mensageria import AioPikaBroker
+from .services.mensageria import broker_padrao
 from .services.vetorial import RelogioVetorial
 
-
-# RABBITMQ_URL pode vir de um arquivo .env na raiz do repositório (fora do Git).
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
 def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | dict = True) -> FastAPI:
@@ -43,10 +49,20 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     um dict passa parâmetros ao ServicoBully (testes do Bully: cliente HTTP falso
     e tempos curtos)."""
     if id_agencia is None:
-        id_agencia = int(os.environ.get("AGENCIA_ID", "0"))
+        # Seção 5.8: sem um AGENCIA_ID válido a agência não sobe (antes, faltando a
+        # variável, ela virava a agência 0 sem avisar).
+        bruto = os.environ.get("AGENCIA_ID", "")
+        if not bruto.strip().isdigit():
+            raise RuntimeError("Defina AGENCIA_ID com 0, 1 ou 2.")
+        id_agencia = int(bruto)
 
     if not any(a["id"] == id_agencia for a in config.AGENCIAS):
         raise RuntimeError(f"Agência {id_agencia} não configurada em config.py")
+    if not config.token_interno().strip() or not config.token_interno().isascii():
+        # Seção 5.8: sem o segredo compartilhado, as rotas internas ficariam abertas
+        # (ou recusariam tudo). Melhor não subir.
+        raise RuntimeError("Defina TOKEN_INTERNO (segredo compartilhado entre as agências), "
+                           "por exemplo no arquivo .env da raiz do repositório.")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -97,15 +113,19 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
         allow_headers=["*"],
     )
 
-    # Estado por processo (em memória).
+    # Estado da agência. Sprint 4: contas, transações e chaves de idempotência
+    # vêm do arquivo durável (sobrevivem a um reinício do processo ou do container).
     app.state.id_agencia = id_agencia
+    app.state.duravel = EstadoDuravel(id_agencia)
     app.state.relogio = RelogioVetorial(id_agencia, config.NUMERO_AGENCIAS)
     app.state.registro = RegistroEventos(f"agencia-{id_agencia}")
-    # O relógio é reconstruído a partir do log (que sobrevive ao reinício).
+    # O relógio é reconstruído a partir do log e, no Sprint 4, também dos vetores
+    # guardados no estado: se a agência caiu entre gravar o estado e escrever no
+    # log, o relógio não volta para trás de um vetor que já foi entregue a alguém.
     eventos_log = app.state.registro.ler_eventos()
-    for evento in eventos_log:
-        vetor = evento.get("timestampVetorial")
-        if vetor is not None and len(vetor) == config.NUMERO_AGENCIAS:
+    vetores = [e.get("timestampVetorial") for e in eventos_log] + app.state.duravel.vetores()
+    for vetor in vetores:
+        if isinstance(vetor, list) and len(vetor) == config.NUMERO_AGENCIAS:
             app.state.relogio.restaurar(vetor)
     # Bully (Sprint 3). A época de liderança também é reconstruída do log, para uma
     # agência que reinicia não anunciar uma época menor que a que as outras já viram.
@@ -125,11 +145,12 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
         if renuncias:
             d = renuncias[-1].get("detalhes", {})
             app.state.bully.restaurar_renuncia(renuncias[-1].get("horaParede"), d.get("recusaSegundos", 0))
-    app.state.contas = ContaRepository()
-    app.state.idempotencia = Idempotencia()
+    app.state.contas = ContaRepository(app.state.duravel.contas)
+    app.state.idempotencia = Idempotencia(app.state.duravel.idempotencia)
     # O broker só conecta no lifespan. A fábrica `criar_broker` existe para os
-    # testes trocarem o RabbitMQ por um broker em memória.
-    app.state.broker = (criar_broker or AioPikaBroker)()
+    # testes trocarem o RabbitMQ por um broker em memória. Sem RABBITMQ_URL
+    # (docker compose do Sprint 4), a agência sobe sem mensageria.
+    app.state.broker = (criar_broker or broker_padrao)()
     app.state.handler_credito = criar_handler(app)
 
     registrar_rotas(app)
