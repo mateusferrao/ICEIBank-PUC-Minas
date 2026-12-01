@@ -96,6 +96,11 @@ def roteiro(rel: Relatorio) -> None:
     rel.checar("com o LocalStack parado, as 3 transferências concluem normalmente (200, 200, 422 ABORT) e rápido",
                [s for s, _, _ in feitos] == [200, 200, 422] and max(d for _, _, d in feitos) < 2,
                str([(s, round(d, 2)) for s, _, d in feitos]))
+    falhas_log = {e["detalhes"]["txId"]: e["detalhes"] for e in eventos(2) if e["tipo"] == "NUVEM_PUBLICACAO_FALHOU"}
+    rel.checar("a 1ª tentativa de cada um falhou e o log da coordenadora diz que o evento ficou no outbox "
+               "(NUVEM_PUBLICACAO_FALHOU com pendenteNoOutbox)",
+               all(falhas_log.get(t, {}).get("pendenteNoOutbox") is True for _, t, _ in feitos),
+               str([falhas_log.get(t) for _, t, _ in feitos])[:300])
     pendentes = {e["txId"] for e in outbox()}
     rel.checar("os 3 eventos estão PENDENTE no outbox da coordenadora (2), gravados com a decisão",
                pendentes == {t for _, t, _ in feitos}, str(outbox())[:300])
@@ -116,14 +121,18 @@ def roteiro(rel: Relatorio) -> None:
     tentativas = [e.get("tentativas") for e in outbox()]
     rel.checar("com o tópico criado mas SEM a fila inscrita, o publicador não publica 'para ninguém': os 3 "
                "continuam pendentes (ele confere a inscrição antes de publicar)",
-               len(outbox()) == 3, f"pendentes: {len(outbox())}; tentativas (gravadas na 1ª e a cada 20): {tentativas}")
+               len(outbox()) == 3, f"pendentes: {len(outbox())}; tentativas de cada um até agora: {tentativas}")
 
     # --- init.sh: os comprovantes aparecem sozinhos --------------------------------------
     ev2 = len(eventos(2))
     codigo, _ = init_sh()
+    # Transferências novas enquanto o publicador ainda esvazia o acúmulo: a 1ª
+    # tentativa delas e a passada do laço não podem publicar o mesmo evento duas vezes.
+    durante = [transferir(0, v)[1].get("txId") for v in (1, 2)]
+    todos += [t for t in durante if t]
     zerou = esperar(lambda: outbox() == [], 30, 1)
-    rel.checar("depois do init.sh, o publicador entrega os 3 eventos sozinho e o outbox zera", codigo == 0 and zerou,
-               f"pendentes: {outbox()}")
+    rel.checar("depois do init.sh, o publicador entrega os 3 eventos sozinho e o outbox zera (com 2 transferências "
+               "novas feitas no meio da drenagem)", codigo == 0 and zerou and all(durante), f"pendentes: {outbox()}")
     pelo_outbox = [e["detalhes"] for e in eventos(2)[ev2:]
                    if e["tipo"] == "NUVEM_EVENTO_PUBLICADO" and e["detalhes"].get("pelo") == "outbox"]
     rel.checar("o log da coordenadora registra NUVEM_EVENTO_PUBLICADO pelo outbox para os 3, com o número da tentativa",
@@ -151,12 +160,21 @@ def roteiro(rel: Relatorio) -> None:
     if tx_f3 is None:
         rel.checar("a repetição com a mesma chave devolve o txId", False, f"{st2} {str(corpo2)[:200]}")
         return
+    pelo_outbox_f3 = esperar(lambda: any(e["tipo"] == "NUVEM_EVENTO_PUBLICADO" and e["detalhes"]["txId"] == tx_f3
+                                         and e["detalhes"].get("pelo") == "outbox" for e in eventos(2)), 30, 1)
     todos.append(tx_f3)
     gerado = esperar(lambda: api(tx_f3).status_code == 200, 90, 2)
     rel.checar("a coordenadora caiu depois de GRAVAR a decisão e antes de publicar; ao voltar, o publicador do "
                "outbox publica e o comprovante COMMIT aparece (no modo do roteiro ele nunca seria gerado)",
-               voltou and st2 == 200 and gerado and api(tx_f3).json()["indice"]["resultado"] == "COMMIT",
-               f"1ª resposta {st}; reinícios {antes}->{reinicios('agencia-2')}; API {api(tx_f3).status_code}")
+               voltou and st2 == 200 and gerado and pelo_outbox_f3
+               and api(tx_f3).json()["indice"]["resultado"] == "COMMIT",
+               f"1ª resposta {st} (a 2 voltou dentro da espera da agência de entrada, como no cenário 4 da Parte D); "
+               f"reinícios {antes}->{reinicios('agencia-2')}; NUVEM_EVENTO_PUBLICADO pelo outbox depois do reinício: "
+               f"{pelo_outbox_f3}; API {api(tx_f3).status_code}")
+    rel.anexar("Log da coordenadora (agência 2): a decisão gravada, a queda e a publicação pelo outbox depois do reinício",
+               "\n".join(ln for ln in compose("logs", "--no-color", "agencia-2", checar=False).splitlines()
+                         if tx_f3 in ln and ("2PC_DECISAO" in ln or "NUVEM_" in ln) or "FALHA INJETADA" in ln
+                         or "nuvem:" in ln)[-2500:])
     desligar_falhas()
 
     # --- aborto presumido (cenário 3 da Parte D): agora tem comprovante ---------------------

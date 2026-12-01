@@ -223,12 +223,22 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
 - **Gravação.** O evento é gravado no `outbox` do estado **no mesmo `salvar()` da decisão**: as duas coisas vão juntas para o disco, ou nenhuma vai.
 - **1ª tentativa.** Acontece logo depois da decisão, como antes. Se o SNS aceita, a entrada sai do outbox (gravando).
 - **Publicador em segundo plano.** A cada `OUTBOX_INTERVALO_S` (3 s), ele tenta de novo cada entrada pendente, até o SNS aceitar. Como a entrada está no disco, isso continua depois de uma queda da agência. O aborto presumido da recuperação também entra no outbox e é publicado.
-- **Só publica se o tópico tem inscrição** (`list_subscriptions_by_topic`, conferido no máximo a cada 10 s). Logo depois de o LocalStack reiniciar (ele não guarda estado), ou com o `init.sh` rodado pela metade, o tópico pode existir sem a fila. Publicar ali "dá certo" e o evento vai para ninguém. Nesse caso, a entrada fica pendente.
-- **Concorrência.** A 1ª tentativa e o publicador não publicam o mesmo txId ao mesmo tempo.
+- **Só publica se o tópico tem inscrição** (`list_subscriptions_by_topic`). Logo depois de o LocalStack reiniciar (ele não guarda estado), ou com o `init.sh` rodado pela metade, o tópico pode existir sem a fila. Publicar ali "dá certo" e o evento vai para ninguém. Nesse caso, a entrada fica pendente.
+  - Uma conferência que deu certo vale por 10 s, mas qualquer falha a invalida. Assim, depois de a nuvem cair, a próxima tentativa confere a inscrição de novo.
+  - A única janela que sobra: o LocalStack reinicia, e o tópico é recriado sem a fila, dentro de 10 s da última conferência, **sem nenhuma publicação falhar no meio**.
+- **Concorrência.** A 1ª tentativa e o publicador não publicam o mesmo txId ao mesmo tempo. A passada também não republica uma entrada que já saiu do outbox enquanto ela trabalhava com a cópia da lista. A revisão técnica reproduziu essa publicação dupla (`[X, A, X]`), e o teste `test_passada_nao_republica_o_que_a_1a_tentativa_acabou_de_publicar` falha sem a correção.
+- **Nuvem fora.** A passada para na 1ª falha de "nuvem indisponível" (conexão, timeout, tópico inexistente ou sem inscrição), em vez de esperar o timeout de cada entrada, uma atrás da outra. Um erro que é só de uma entrada não segura as outras. Não há limite de tentativas: uma entrada que o SNS nunca aceitar fica pendente (e visível no `transacoes.py`).
 - **Duplicatas.** Ainda podem acontecer: a agência pode cair entre o SNS aceitar e a entrada sair do disco. São inofensivas, porque a `gerar-comprovante` é idempotente. A entrega é "pelo menos uma vez" de ponta a ponta.
-- **Log.** Com a nuvem fora por muito tempo, o publicador tenta a cada 3 s. O `NUVEM_PUBLICACAO_FALHOU` (e a gravação do contador de tentativas) só sai na 1ª tentativa e a cada 20. O `NUVEM_EVENTO_PUBLICADO` traz `tentativa` e `pelo: outbox` quando foi o publicador.
+- **Log.** Com a nuvem fora por muito tempo, o publicador tenta a cada 3 s.
+  - O `NUVEM_PUBLICACAO_FALHOU` só sai na 1ª tentativa e a cada 20, e só nessas vezes o contador de tentativas é gravado. Ele fica na própria entrada, sobrevive a reinícios, e é o mesmo número que o log mostra.
+  - O `NUVEM_EVENTO_PUBLICADO` traz `tentativa` e, quando foi o publicador, `pelo: outbox`.
+  - Cada publicação que dá certo custa uma gravação a mais do estado (a entrada sai do outbox).
 - **Observabilidade.** `GET /2pc/transacoes` inclui o outbox, e o `transacoes.py` mostra `[outbox] N evento(s) de comprovante pendente(s)`.
-- **`OUTBOX=0`** volta ao modo do roteiro: uma tentativa, sem nada no outbox. Serve para comparar e para responder à F8 nos dois modos.
+- **`OUTBOX=0`** (também `false`/`off`) volta ao modo do roteiro: uma tentativa, sem nada no outbox. Serve para comparar e para responder à F8 nos dois modos.
+  - Entradas gravadas antes, com o outbox ligado, ficam no disco sem ninguém reenviar. A agência avisa disso ao subir.
+  - As decisões tomadas com o `SNS_TOPIC_ARN` vazio nunca geram comprovante.
+  - O `OUTBOX_INTERVALO_S` tem mínimo de 0,5 s.
+- **Limite da prova de "uma vez só".** O E2E confere que cada evento tem **um** `NUVEM_EVENTO_PUBLICADO` no log da coordenadora, inclusive com transferências novas no meio da drenagem. Uma queda entre o SNS aceitar e a entrada sair do disco republicaria o evento sem deixar essa linha. Isso é o "pelo menos uma vez" do padrão, e a Lambda idempotente absorve.
 
 **Por que esta.** É a resposta da própria Pergunta F3, faz sentido para um banco (o cliente não fica sem comprovante) e reaproveita o que o projeto já tem: a gravação atômica do estado e a Lambda idempotente. Ela foi escolhida pelo aluno (S4-D3).
 

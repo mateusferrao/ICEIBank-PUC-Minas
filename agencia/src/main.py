@@ -184,6 +184,12 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
         f"publicando as decisões em {nuvem.topico} "
         + ("(com outbox: reenvia até o SNS aceitar)" if nuvem.outbox else "(melhor esforço, OUTBOX=0)")
         if nuvem else "desligada (SNS_TOPIC_ARN vazio)"), flush=True)
+    parados = len(app.state.duravel.outbox)
+    if parados and (nuvem is None or not nuvem.outbox):
+        # Entradas gravadas com o outbox ligado continuam no disco, mas agora
+        # ninguém as reenvia: avisa, em vez de deixá-las paradas em silêncio.
+        print(f"[Agência {id_agencia}] nuvem: {parados} evento(s) de comprovante no outbox NÃO serão "
+              "reenviados enquanto o outbox estiver desligado (ligue OUTBOX=1 e SNS_TOPIC_ARN).", flush=True)
     if app.state.bully is not None:
         # Renúncia (S4-D13): recusada enquanto houver transação em votação.
         app.state.bully.votacao_aberta = app.state.coordenador.votacao_aberta

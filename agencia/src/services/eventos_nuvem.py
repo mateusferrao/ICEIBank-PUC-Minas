@@ -47,11 +47,29 @@ def topico_configurado() -> str:
 
 
 def outbox_ligado() -> bool:
-    return os.environ.get("OUTBOX", "1").strip() != "0"
+    return os.environ.get("OUTBOX", "1").strip().lower() not in ("0", "false", "nao", "não", "no", "off")
 
 
 def _intervalo_padrao() -> float:
-    return float(os.environ.get("OUTBOX_INTERVALO_S", "3"))
+    try:
+        intervalo = float(os.environ.get("OUTBOX_INTERVALO_S", "3"))
+    except ValueError:
+        intervalo = 3.0
+    return max(intervalo, 0.5)  # 0 faria o laço girar sem parar
+
+
+# Erros que dizem "a nuvem não está disponível agora" (e não "este evento tem
+# problema"): ao ver um deles, a passada do publicador para, em vez de esperar o
+# timeout de cada entrada pendente, uma atrás da outra.
+_INDISPONIVEL = {"EndpointConnectionError", "ConnectTimeoutError", "ReadTimeoutError", "ConnectionClosedError",
+                 "TopicoSemInscricao"}
+
+
+def _nuvem_indisponivel(erro: Exception) -> bool:
+    if type(erro).__name__ in _INDISPONIVEL:
+        return True
+    codigo = getattr(erro, "response", {}).get("Error", {}).get("Code") if hasattr(erro, "response") else None
+    return codigo in ("NotFound", "NotFoundException")  # o tópico não existe (LocalStack sem o init.sh)
 
 
 def _cliente_sns():
@@ -83,7 +101,7 @@ class EventosNuvem:
         self._inscricao_ok_ate = 0.0
         self._tarefas: set[asyncio.Task] = set()
         self._em_andamento: set[str] = set()  # txIds sendo publicados agora (decisão ou laço)
-        self._falhas: dict[str, int] = {}     # tentativas sem sucesso, por txId (só para o log)
+        self._ultimo_erro: Exception | None = None
         self._laco: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ envio
@@ -117,21 +135,31 @@ class EventosNuvem:
             # Uma falha ao REGISTRAR o resultado (por exemplo, disco) não pode sumir.
             print(f"[eventos_nuvem] erro ao registrar a publicação: {type(tarefa.exception()).__name__}", flush=True)
 
-    async def _publicar(self, evento: dict, pelo_outbox: bool) -> bool:
+    async def _publicar(self, evento: dict, pelo_outbox: bool) -> bool | None:
+        """True: publicado. False: falhou. None: não tentou (outra tentativa já cuida
+        dele, ou ele já foi publicado)."""
         tx_id = evento["txId"]
-        if tx_id in self._em_andamento:
-            return False  # a outra tentativa (decisão ou laço) cuida dele
-        self._em_andamento.add(tx_id)
         estado = self.estado
+        if tx_id in self._em_andamento:
+            return None  # a outra tentativa (decisão ou laço) cuida dele
+        if self.outbox and tx_id not in estado.duravel.outbox:
+            # Já publicado: a passada do laço trabalha com uma cópia da lista, e a
+            # 1ª tentativa pode ter publicado e apagado a entrada nesse meio tempo.
+            return None
+        self._em_andamento.add(tx_id)
         try:
             try:
                 # O boto3 é síncrono: tudo roda numa thread para não travar o event loop.
                 await asyncio.to_thread(self._enviar, json.dumps(evento, ensure_ascii=False))
             except Exception as erro:  # noqa: BLE001 - qualquer falha da nuvem só vira log
-                falhas = self._falhas[tx_id] = self._falhas.get(tx_id, 0) + 1
+                self._inscricao_ok_ate = 0.0  # depois de uma falha, confere a inscrição de novo
                 entrada = estado.duravel.outbox.get(tx_id)
                 if entrada is not None:
-                    entrada["tentativas"] = entrada.get("tentativas", 0) + 1
+                    # O contador fica na entrada (vai para o disco e sobrevive a reinícios).
+                    falhas = entrada["tentativas"] = entrada.get("tentativas", 0) + 1
+                else:
+                    falhas = 1  # sem outbox (OUTBOX=0): uma tentativa só
+                self._ultimo_erro = erro
                 # Com a nuvem fora por muito tempo, o laço tenta a cada poucos
                 # segundos: o log (e a gravação do contador) só na 1ª e a cada 20.
                 if falhas == 1 or falhas % 20 == 0:
@@ -146,7 +174,7 @@ class EventosNuvem:
             entrada = estado.duravel.outbox.pop(tx_id, None)
             if entrada is not None:
                 estado.duravel.salvar()
-            tentativas = self._falhas.pop(tx_id, 0) + 1
+            tentativas = (entrada or {}).get("tentativas", 0) + 1
             estado.registro.registrar("NUVEM_EVENTO_PUBLICADO", estado.relogio.evento_local(), {
                 "txId": tx_id, "resultado": evento["resultado"], "tentativa": tentativas,
                 **({"pelo": "outbox"} if pelo_outbox else {})})
@@ -160,8 +188,13 @@ class EventosNuvem:
         quantas foram publicadas."""
         publicadas = 0
         for tx_id, entrada in list(self.estado.duravel.outbox.items()):
-            if entrada.get("estado") == "PENDENTE" and tx_id not in self._em_andamento:
-                publicadas += await self._publicar(entrada["evento"], pelo_outbox=True)
+            if entrada.get("estado") != "PENDENTE":
+                continue
+            resultado = await self._publicar(entrada["evento"], pelo_outbox=True)
+            if resultado:
+                publicadas += 1
+            elif resultado is False and _nuvem_indisponivel(self._ultimo_erro):
+                break  # a nuvem está fora: as outras esperam a próxima passada
         return publicadas
 
     async def _laco_outbox(self) -> None:

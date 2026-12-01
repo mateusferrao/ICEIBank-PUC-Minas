@@ -155,7 +155,7 @@ def test_boto3_de_verdade_com_endpoint_fora_do_ar_falha_rapido(monkeypatch):
         class duravel:  # noqa: N801
             outbox: dict = {}
 
-    eventos = EventosNuvem(Estado, TOPICO)
+    eventos = EventosNuvem(Estado, TOPICO, outbox=False)  # uma tentativa, como no roteiro
 
     async def publicar():
         inicio = time.monotonic()

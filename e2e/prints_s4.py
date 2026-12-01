@@ -78,7 +78,7 @@ def capturar(nome: str, script: str, espera: float, logs: str | None = None, lar
     arq.write_text(PRELUDIO + _no_escopo_do_script(script) + "\nStart-Sleep -Seconds 3600\n", encoding="utf-8")
     janelas = []
     if logs:
-        janelas.append(xterm("docker compose logs -f", "112x64+1095+0",
+        janelas.append(xterm("docker compose logs -f", "100x64+1095+0",  # 100 colunas: cabe até a borda da tela (fonte 9)
                              f"docker compose logs -f --no-color --tail 0 {logs}", fs=9))
         time.sleep(1.5)
     janelas.append(xterm("Windows PowerShell", largura_ps,
@@ -369,6 +369,7 @@ def fase6() -> None:
     capturar("funcionalidade-adicional", largura_ps="132x72+0+0", fs=10, espera=80,
              logs="agencia-2 2>&1 | grep --line-buffered -E 'NUVEM_|nuvem:'", script=r"""
 Cmd 'Get-Date'
+Cmd 'docker compose logs agencia-2 | Select-String "nuvem:"'
 Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
 Cmd 'docker compose stop localstack'
 Cmd '$tr = Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":40}''; $tr | Format-List txId, resultado'
@@ -377,7 +378,7 @@ Cmd 'docker compose start localstack'
 Cmd 'do { Start-Sleep -Seconds 2 } until ($(try { (Invoke-RestMethod -Uri "http://localhost:4566/_localstack/health" -TimeoutSec 2).services.lambda } catch { $null }))'
 Cmd 'docker compose exec localstack sh /scripts/init.sh | Select-Object -Last 1'
 Cmd 'do { Start-Sleep -Seconds 2 } until ($(try { Invoke-RestMethod -Uri "{API}/$($tr.txId)" } catch { $null }))'
-Cmd '(Invoke-RestMethod -Uri "{API}/$($tr.txId)").comprovante | Format-List txId, resultado, valor, coordenador, decididaEm, emitidoEm'
+Cmd '((Invoke-WebRequest -Uri "{API}/$($tr.txId)").Content | ConvertFrom-Json -AsHashtable).comprovante | ConvertTo-Json -Compress'
 Cmd 'Push-Location agencia; $o = .venv/bin/python transacoes.py | Select-String "outbox"; Pop-Location; if ($o) { $o } else { "transacoes.py: nenhum evento pendente no outbox" }'
 Cmd 'Get-Date'
 """.replace("{API}", API_COMPROVANTES))

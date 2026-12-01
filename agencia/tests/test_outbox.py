@@ -50,8 +50,9 @@ def test_o_laco_entrega_sozinho():
         await criar(rede, 0, 100)
         await criar(rede, 1, 0)
         r = await transferir(rede, 0, 0, 1, 30)
-        await asyncio.sleep(0.5)
-        assert r.json()["txId"] in outbox(rede)
+        await asyncio.sleep(0.7)
+        # O laço rodou sozinho (a 1ª tentativa é a da decisão; as outras, dele).
+        assert outbox(rede)[r.json()["txId"]]["tentativas"] >= 2
         sns.erro = None
         await aguardar(lambda: not outbox(rede), timeout=3, descricao="o laço do outbox publicar")
         assert len(sns.publicados) == 1
@@ -171,7 +172,11 @@ def test_nuvem_fora_por_muito_tempo_nao_enche_o_log():
             await coord.drenar()
         tentativas = [e["detalhes"]["tentativa"] for e in rede.eventos(2, "NUVEM_PUBLICACAO_FALHOU")]
         assert tentativas == [1, 20]  # 25 tentativas, 2 linhas no log
-        assert next(iter(outbox(rede).values()))["tentativas"] == 25
+        assert next(iter(outbox(rede).values()))["tentativas"] == 25  # na memória
+        from src.services.armazenamento import EstadoDuravel
+        no_disco = EstadoDuravel(2)
+        no_disco.carregar()
+        assert next(iter(no_disco.outbox.values()))["tentativas"] == 20  # gravado na 1ª e na 20ª
     rodar(cenario)
 
 
@@ -196,3 +201,58 @@ def test_variavel_outbox_escolhe_o_modo(monkeypatch):
     assert EventosNuvem(None, TOPICO).outbox is True
     monkeypatch.setenv("OUTBOX", "0")
     assert EventosNuvem(None, TOPICO).outbox is False
+
+
+def test_passada_nao_republica_o_que_a_1a_tentativa_acabou_de_publicar():
+    """Revisão técnica (Fase 6): a passada trabalha com uma cópia da lista. Se a
+    1ª tentativa de X publica e apaga a entrada enquanto a passada está em outra
+    entrada, a passada não pode publicar X de novo."""
+    sns = SnsFalso(erro=FORA)
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        a = (await transferir(rede, 0, 0, 1, 10)).json()["txId"]
+        x = (await transferir(rede, 0, 0, 1, 20)).json()["txId"]
+        coord = rede.apps[2].state.coordenador.eventos_nuvem
+        await coord.aguardar()
+        assert list(outbox(rede)) == [a, x]
+        sns.erro, sns.atraso = None, 0.3
+        passada = asyncio.create_task(coord.drenar())  # começa por A (0,3 s)
+        await asyncio.sleep(0.05)
+        sns.atraso = 0.0  # X sai na hora e apaga a entrada antes de a passada chegar nele
+        coord.publicar_decisao(outbox(rede)[x]["evento"])
+        await passada
+        await coord.aguardar()
+        assert sorted(p["evento"]["txId"] for p in sns.publicados) == sorted([a, x])  # X uma vez só
+    rodar(cenario)
+
+
+def test_com_a_nuvem_fora_a_passada_para_na_primeira_falha():
+    """Revisão técnica (Fase 6): com a nuvem fora, cada tentativa custa até o
+    timeout; a passada desiste na 1ª, em vez de tentar todas em sequência."""
+    sns = SnsFalso(erro=FORA)
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        for valor in (1, 2, 3):
+            await transferir(rede, 0, 0, 1, valor)
+        coord = rede.apps[2].state.coordenador.eventos_nuvem
+        await coord.aguardar()
+        antes = sns.consultas_de_inscricao
+        assert await coord.drenar() == 0
+        assert sns.consultas_de_inscricao - antes == 1  # uma tentativa, não três
+    rodar(cenario)
+
+
+def test_variaveis_de_ambiente_do_outbox(monkeypatch):
+    from src.services.eventos_nuvem import _intervalo_padrao, outbox_ligado
+    for valor, esperado in (("1", True), ("0", False), ("false", False), ("off", False), ("sim", True)):
+        monkeypatch.setenv("OUTBOX", valor)
+        assert outbox_ligado() is esperado, valor
+    for valor, esperado in (("3", 3.0), ("0", 0.5), ("abc", 3.0), ("1.5", 1.5)):
+        monkeypatch.setenv("OUTBOX_INTERVALO_S", valor)
+        assert _intervalo_padrao() == esperado, valor
