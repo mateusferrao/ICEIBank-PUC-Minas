@@ -65,7 +65,7 @@ class Coordenador:
         self._tarefa: asyncio.Task | None = None
         self._reentregando = False
         self._em_entrega: set[str] = set()  # entregas em curso no próprio coordenar()
-        self.eventos_nuvem = None  # Parte F: publica o comprovante (melhor esforço / outbox)
+        self.eventos_nuvem = None  # Parte F: publica o comprovante (melhor esforço); ver main.py
 
     # ------------------------------------------------------------- ajudantes
     @property
@@ -173,6 +173,11 @@ class Coordenador:
         # DECISÃO: COMMIT só se todos votaram SIM. Gravar é o ponto sem volta.
         self._decidir(coord, "COMMIT" if all(p["voto"] == "SIM" for p in coord["participantes"]) else "ABORT")
         falhar("coordenador-apos-decidir", self.id)
+        if self.eventos_nuvem is not None:
+            # Parte F: notificação "melhor esforço" para o comprovante, fora do
+            # caminho crítico (roda em segundo plano). Como no roteiro, só aqui:
+            # a recuperação (aborto presumido) não publica.
+            self.eventos_nuvem.publicar_decisao(self.estado.duravel.outbox[tx_id]["evento"])
 
         # FASE 2: uma tentativa curta de entrega; o resto fica com a reentrega.
         self._em_entrega.add(tx_id)

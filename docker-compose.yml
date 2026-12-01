@@ -66,6 +66,10 @@ services:
     ports: ["4566:4566"]
     environment:
       LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+      # O roteiro usa o `awslocal`, que nesta versão imprime um aviso de "legado"
+      # (recomenda o `lstk aws`) a cada comando. A variável é lida pelo próprio
+      # awslocal da imagem e só desliga o aviso; os comandos continuam iguais.
+      DISABLE_DEPRECATION_NOTICE: "1"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock   # o LocalStack cria containers para executar as Lambdas
       - ./localstack:/scripts:ro

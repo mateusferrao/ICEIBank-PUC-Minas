@@ -39,6 +39,7 @@ from .services.event_log import RegistroEventos
 from .services.idempotencia import Idempotencia
 from .services.bully import TIPOS_BULLY, ServicoBully
 from .services.coordenador import Coordenador
+from .services.eventos_nuvem import criar_eventos_nuvem
 from .services.participante import Participante
 from .services.vetorial import RelogioVetorial
 
@@ -86,6 +87,8 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
             await _app.state.bully.parar()
         await _app.state.participante.parar()
         await _app.state.coordenador.parar()
+        if _app.state.coordenador.eventos_nuvem is not None:
+            await _app.state.coordenador.eventos_nuvem.aguardar()
 
     # charset=utf-8 explícito: o Windows PowerShell 5.1 (o do roteiro) lê JSON sem
     # charset como ISO-8859-1 e mostraria "sincronizaÃ§Ã£o".
@@ -169,6 +172,9 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
     opcoes_2pc = opcoes_2pc or {}
     app.state.participante = Participante(app.state, **opcoes_2pc.get("participante", {}))
     app.state.coordenador = Coordenador(app.state, **opcoes_2pc.get("coordenador", {}))
+    # Parte F: com SNS_TOPIC_ARN, a coordenadora publica cada decisão no SNS.
+    app.state.coordenador.eventos_nuvem = (opcoes_2pc["eventos_nuvem"](app.state) if "eventos_nuvem" in opcoes_2pc
+                                           else criar_eventos_nuvem(app.state))
     if app.state.bully is not None:
         # Renúncia (S4-D13): recusada enquanto houver transação em votação.
         app.state.bully.votacao_aberta = app.state.coordenador.votacao_aberta

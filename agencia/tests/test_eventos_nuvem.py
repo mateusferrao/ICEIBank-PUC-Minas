@@ -1,0 +1,152 @@
+"""Parte F (seção 10.3): a coordenadora publica cada decisão no SNS, em
+segundo plano e com timeout curto. A nuvem fora do ar não afeta o 2PC."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+from src.services import falhas
+from src.services.eventos_nuvem import EventosNuvem, criar_eventos_nuvem
+from tests.test_bully import _log_temporario, aguardar, rodar  # noqa: F401  (pasta de dados nova por teste)
+from tests.test_coordenador import conta, criar, queda, subir_tres, transferir  # noqa: F401
+
+TOPICO = "arn:aws:sns:us-east-1:000000000000:iceibank-transferencias-concluidas"
+
+
+class SnsFalso:
+    def __init__(self, erro: Exception | None = None, atraso: float = 0.0):
+        self.publicados: list[dict] = []
+        self.erro, self.atraso = erro, atraso
+
+    def publish(self, TopicArn, Message):  # noqa: N803 - mesma assinatura do boto3
+        if self.atraso:
+            time.sleep(self.atraso)  # roda numa thread (asyncio.to_thread)
+        if self.erro:
+            raise self.erro
+        self.publicados.append({"TopicArn": TopicArn, "evento": json.loads(Message)})
+        return {"MessageId": "m-1"}
+
+
+def opcoes(sns) -> dict:
+    return {"eventos_nuvem": lambda estado: EventosNuvem(estado, TOPICO, criar_cliente=lambda: sns)}
+
+
+def test_sem_sns_topic_arn_nao_publica_nada(monkeypatch):
+    monkeypatch.delenv("SNS_TOPIC_ARN", raising=False)
+    assert criar_eventos_nuvem(object()) is None
+    monkeypatch.setenv("SNS_TOPIC_ARN", "  ")
+    assert criar_eventos_nuvem(object()) is None
+
+
+def test_commit_e_abort_sao_publicados_com_o_evento_do_roteiro():
+    sns = SnsFalso()
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        ok = await transferir(rede, 0, 0, 1, 30)
+        nao = await transferir(rede, 0, 0, 1, 500)  # saldo insuficiente
+        assert ok.status_code == 200 and nao.status_code == 422
+        await rede.apps[2].state.coordenador.eventos_nuvem.aguardar()
+        eventos = {p["evento"]["txId"]: p["evento"] for p in sns.publicados}
+        assert all(p["TopicArn"] == TOPICO for p in sns.publicados)
+        assert eventos[ok.json()["txId"]]["resultado"] == "COMMIT"
+        assert eventos[nao.json()["txId"]]["resultado"] == "ABORT"
+        ev = eventos[ok.json()["txId"]]
+        assert (ev["idOrigem"], ev["idDestino"], ev["valor"], ev["coordenador"]) == (0, 1, 30.0, 2)
+        assert ev["decididaEm"]
+        publicados = rede.eventos(2, "NUVEM_EVENTO_PUBLICADO")
+        assert {e["detalhes"]["txId"] for e in publicados} == set(eventos)
+    rodar(cenario)
+
+
+def test_nuvem_fora_do_ar_nao_afeta_a_transferencia():
+    from botocore.exceptions import EndpointConnectionError
+    sns = SnsFalso(erro=EndpointConnectionError(endpoint_url="http://localstack:4566"))
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        r = await transferir(rede, 0, 0, 1, 30)
+        assert r.status_code == 200 and r.json()["resultado"] == "COMMIT"
+        await rede.apps[2].state.coordenador.eventos_nuvem.aguardar()
+        falhou = rede.eventos(2, "NUVEM_PUBLICACAO_FALHOU")
+        assert falhou and falhou[-1]["detalhes"] == {"txId": r.json()["txId"], "erro": "EndpointConnectionError"}
+        assert (await conta(rede, 0))["saldo"] == 70.0 and (await conta(rede, 1))["saldo"] == 30.0
+    rodar(cenario)
+
+
+def test_publicacao_lenta_nao_atrasa_a_resposta():
+    sns = SnsFalso(atraso=1.5)
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        inicio = time.monotonic()
+        r = await transferir(rede, 0, 0, 1, 30)
+        duracao = time.monotonic() - inicio
+        assert r.status_code == 200 and duracao < 1.0, duracao  # a resposta não esperou o SNS
+        await rede.apps[2].state.coordenador.eventos_nuvem.aguardar()
+        assert len(sns.publicados) == 1
+    rodar(cenario)
+
+
+def test_recuperacao_nao_publica_o_aborto_presumido(queda):
+    """Como no roteiro (Pergunta F3): a decisão tomada pela recuperação não é
+    publicada no modo melhor esforço; esse comprovante nunca é gerado."""
+    sns = SnsFalso()
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        queda.setattr(falhas, "ponto_ativo", lambda i: "coordenador-antes-de-decidir" if i == 2 else "")
+        try:
+            await rede.apps[2].state.coordenador.coordenar(tx_id="t-pres", id_origem=0, id_destino=1, valor=10,
+                                                           usuario="ana")
+        except falhas.QuedaInjetada:
+            pass
+        await rede.derrubar(2)
+        await rede.subir(2, opcoes_2pc=opcoes(sns))
+        assert rede.eventos(2, "2PC_ABORTO_PRESUMIDO")
+        await asyncio.sleep(0.3)
+        assert sns.publicados == []
+    rodar(cenario)
+
+
+def test_boto3_de_verdade_com_endpoint_fora_do_ar_falha_rapido(monkeypatch):
+    """O cliente real (boto3) com os timeouts do módulo: contra uma porta
+    fechada, a publicação falha em poucos segundos e vira log, sem exceção."""
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+
+    class Estado:
+        class registro:  # noqa: N801
+            eventos: list = []
+
+            @classmethod
+            def registrar(cls, tipo, vetor, detalhes):
+                cls.eventos.append((tipo, detalhes))
+
+        class relogio:  # noqa: N801
+            @staticmethod
+            def evento_local():
+                return [0, 0, 1]
+
+    eventos = EventosNuvem(Estado, TOPICO)
+
+    async def publicar():
+        inicio = time.monotonic()
+        ok = await eventos._publicar({"txId": "t-real", "resultado": "COMMIT"})
+        return ok, time.monotonic() - inicio
+
+    ok, duracao = asyncio.run(publicar())
+    assert ok is False and duracao < 5, duracao
+    assert Estado.registro.eventos[-1][0] == "NUVEM_PUBLICACAO_FALHOU"
+    assert Estado.registro.eventos[-1][1]["erro"] == "EndpointConnectionError"

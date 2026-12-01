@@ -65,7 +65,8 @@ class RedeBully:
             "coordenador": {"criar_cliente": cliente, "timeout": 0.5, "intervalo_reentrega": 0.2,
                             **o2.get("coordenador", {})},
             "participante": {"criar_cliente": cliente, "intervalo": 0.2, "idade_minima": 0.6,
-                             **o2.get("participante", {})}})
+                             **o2.get("participante", {})},
+            **{k: v for k, v in o2.items() if k not in ("coordenador", "participante")}})
         pilha = AsyncExitStack()
         await pilha.enter_async_context(app.router.lifespan_context(app))
         self.rot.apps[_host(i)] = app
