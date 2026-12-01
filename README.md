@@ -23,7 +23,7 @@
 >   como cada print foi gerado. O roteiro de falas está em
 >   [`roteiro-video-sprint4.md`](roteiro-video-sprint4.md).
 >
-> **Para subir:** copie `.env.example` para `.env`, defina `TOKEN_INTERNO` e rode
+> **Para subir:** copie `.env.example` para `.env`, defina `TOKEN_INTERNO` e `JWT_SECRET` e rode
 > `docker compose up --build -d`.
 >
 > **Nuvem local (Parte F, LocalStack)**, a partir da pasta do repositório, no PowerShell:

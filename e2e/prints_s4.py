@@ -172,7 +172,7 @@ Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method
 ''' + SALDOS + "\nCmd 'Get-Date'\n", espera=18, logs=LOGS_2PC)
 
 
-LOGS_FALHA = "agencia-0 agencia-1 agencia-2 2>&1 | grep --line-buffered -E '2PC_|FALHA|BULLY_NOVO_LIDER|Application startup'"
+LOGS_FALHA = "agencia-0 agencia-1 agencia-2 2>&1 | grep --line-buffered -E '2PC_|FALHA|TORNOU_LIDER|Application startup'"
 
 
 LOGIN_DUPLO = r"""

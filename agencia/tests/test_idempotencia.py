@@ -1,7 +1,8 @@
 """F7: idempotência de transferências (funcionalidade adicional do Sprint 1).
 
-Os casos entre agências (a chave virando messageId, a deduplicação no consumidor
-e a chave liberada após falha de publicação) estão em test_mensageria.py.
+Desde o Sprint 4, a chave vira o txId do 2PC. Os casos entre agências (mesma
+chave em outra agência de entrada, mesma chave com outro corpo) estão em
+test_coordenador.py.
 """
 
 

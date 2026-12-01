@@ -28,11 +28,12 @@ import traceback
 from .respostas import JSONResponseUTF8
 
 # O .env da raiz do repositório (fora do Git) é lido antes de tudo: dele vêm o
-# TOKEN_INTERNO e, se houver, o RABBITMQ_URL.
+# TOKEN_INTERNO e, para a nuvem local, o SNS_TOPIC_ARN e o OUTBOX.
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 from . import config  # noqa: E402
 from .routes import registrar_rotas
+from .services import falhas
 from .services.armazenamento import EstadoDuravel
 from .services.conta_repository import ContaRepository
 from .services.event_log import RegistroEventos
@@ -184,6 +185,14 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
         f"publicando as decisões em {nuvem.topico} "
         + ("(com outbox: reenvia até o SNS aceitar)" if nuvem.outbox else "(melhor esforço, OUTBOX=0)")
         if nuvem else "desligada (SNS_TOPIC_ARN vazio)"), flush=True)
+    # Injeção de falhas (Parte D): diz qual ponto está armado. Um valor digitado
+    # errado não derruba nada, e sem este aviso o cenário "não falharia" sem motivo.
+    ponto = falhas.ponto_ativo(id_agencia)
+    if ponto:
+        print(f"[Agência {id_agencia}] FALHA_2PC=" + (
+            f"{ponto}: esta agência vai cair nesse ponto (uma vez)" if ponto in falhas.PONTOS
+            else f"{ponto!r} NÃO é um ponto conhecido; nada vai falhar. Use um de: {', '.join(falhas.PONTOS)}"),
+            flush=True)
     parados = len(app.state.duravel.outbox)
     if parados and (nuvem is None or not nuvem.outbox):
         # Entradas gravadas com o outbox ligado continuam no disco, mas agora
@@ -214,6 +223,6 @@ class _SemHeartbeatNoLog(logging.Filter):
 if os.environ.get("BULLY_LOG_HEARTBEAT") != "1":
     logging.getLogger("uvicorn.access").addFilter(_SemHeartbeatNoLog())
 
-# BULLY=0 sobe a agência sem eleição de líder. Serve para repetir as
-# demonstrações do Sprint 2 exatamente como foram entregues (demo-sprint2.ps1).
+# BULLY=0 sobe a agência sem eleição de líder: ela mesma coordena as próprias
+# transferências 2PC (usado em testes que não precisam do Bully).
 app = criar_app(bully=os.environ.get("BULLY", "1") != "0")

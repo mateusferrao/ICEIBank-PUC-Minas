@@ -20,7 +20,7 @@ from ..models import (CriarContaIn, SincronizarIn, TransferenciaIn, ValorIn, cen
 from ..security import UsuarioAutenticado, garantir_posse
 from ..services.conta_repository import saldo_disponivel_centavos
 from ..services.coordenador import derivar_tx_id
-from ..services.idempotencia import Idempotencia, validar_chave_cliente
+from ..services.idempotencia import validar_chave_cliente
 from ..services.vetorial import comparar
 
 ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
@@ -86,17 +86,13 @@ def _impressao(tipo: str, valor_centavos: int, id_destino: int | None = None) ->
     return [tipo, valor_centavos, id_destino]
 
 
-def _reenvio(estado, chave: str | None, impressao: tuple) -> dict | None:
+def _reenvio(estado, chave: str | None, impressao: list) -> dict | None:
     """Se a chave já foi usada, devolve a resposta original (sem mexer no relógio)."""
     if chave is None:
         return None
     registro = estado.idempotencia.obter(chave)
     if registro is None:
         return None
-    if registro["status"] == Idempotencia.EM_ANDAMENTO:
-        # 409 que NÃO é conflito de vetor: o app distingue pelo campo `codigo`.
-        return JSONResponse(status_code=409, content={
-            "detail": "Operação com esta chave ainda em andamento.", "codigo": "EM_ANDAMENTO"})
     if list(registro.get("impressao") or []) != list(impressao):
         raise HTTPException(status_code=422, detail="Esta Idempotency-Key já foi usada para outra operação.")
     return registro["resposta"]

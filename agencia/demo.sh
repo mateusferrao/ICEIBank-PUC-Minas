@@ -52,4 +52,4 @@ curl -s $AG0/transferencias -H "$HANA" -H 'Content-Type: application/json' -H "I
 echo "saldo conta 0 (deve ser igual ao do passo 7):"; curl -s $AG0/contas/0 -H "$HANA"; echo
 
 echo -e "\n== RESILIENCIA (Sprint 2) =="
-echo "Para o cenario de agencia fora do ar com RabbitMQ (mensagem retida, reinicio, DLQ), use demo-sprint2.ps1 (PowerShell)."
+echo "O cenario com RabbitMQ (DLQ) e do Sprint 2 e nao existe mais: a partir do Sprint 4, veja demo-sprint4.ps1 (2PC e falhas)."

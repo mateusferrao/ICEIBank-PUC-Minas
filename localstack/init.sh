@@ -30,8 +30,13 @@ done
 echo "Criando (ou conferindo) tópico SNS, fila SQS e a inscrição entre eles..."
 awslocal sns create-topic --name iceibank-transferencias-concluidas >/dev/null
 awslocal sqs create-queue --queue-name comprovantes >/dev/null
-if [ -z "$(awslocal sns list-subscriptions-by-topic --topic-arn "$TOPICO_ARN" \
-      --query "Subscriptions[?Endpoint=='$FILA_ARN'].SubscriptionArn" --output text)" ]; then
+# Como na ligação fila -> função (mais abaixo): a consulta vai para uma variável,
+# para uma falha dela parar o script em vez de inscrever a fila de novo (o que
+# duplicaria cada evento).
+INSCRICOES=$(awslocal sns list-subscriptions-by-topic --topic-arn "$TOPICO_ARN" \
+  --query "length(Subscriptions[?Endpoint=='$FILA_ARN'])" --output text) || {
+  echo "Não consegui consultar a inscrição tópico -> fila." >&2; exit 1; }
+if [ "$INSCRICOES" = "0" ]; then
   awslocal sns subscribe \
     --topic-arn "$TOPICO_ARN" \
     --protocol sqs \

@@ -69,8 +69,7 @@ class LoginIn(BaseModel):
 # Bully (Sprint 3): mensagens entre agências
 # ---------------------------------------------------------------------------
 # Um vetor do relógio vetorial: exatamente uma posição por agência, inteiros >= 0.
-# StrictInt recusa "1", 1.0 e true. É a mesma validação que o consumidor de
-# créditos faz na mensagem do RabbitMQ.
+# StrictInt recusa "1", 1.0 e true.
 ContadorVetor = Annotated[StrictInt, Field(ge=0, le=10**12)]
 Vetor = Annotated[list[ContadorVetor], Field(min_length=NUMERO_AGENCIAS, max_length=NUMERO_AGENCIAS)]
 IdAgencia = Annotated[StrictInt, Field(ge=0, lt=NUMERO_AGENCIAS)]

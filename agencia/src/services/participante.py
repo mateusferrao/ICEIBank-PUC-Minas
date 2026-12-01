@@ -36,6 +36,7 @@ nenhuma outra requisição entra no meio (event loop único).
 from __future__ import annotations
 
 import asyncio
+import traceback
 import os
 import time
 from typing import Callable
@@ -326,6 +327,7 @@ class Participante:
             except Exception as erro:  # noqa: BLE001 - o laço não pode morrer
                 print(f"[Agência {self.estado.id_agencia}] erro na resolução de dúvida: {type(erro).__name__}",
                       flush=True)
+                traceback.print_exc()
             await asyncio.sleep(self.intervalo)
 
     async def iniciar(self) -> None:

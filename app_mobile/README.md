@@ -8,7 +8,8 @@ sozinha a cada 3 s, e funciona offline (Parte F).
 
 - Flutter **3.44 ou mais novo** (as dependências pedem; testado com o 3.47.9), com `flutter doctor` sem erros críticos.
 - Emulador Android, ou celular com depuração USB.
-- As 3 agências rodando, como nos sprints anteriores (RESPOSTAS.md, "Como executar").
+- As 3 agências rodando. A partir do Sprint 4, elas sobem com Docker: `docker compose up --build -d`
+  (veja `RESPOSTAS.md`, "Como executar (Sprint 4)").
 
 ## Rodar no emulador Android
 

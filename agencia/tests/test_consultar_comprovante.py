@@ -109,3 +109,11 @@ def test_json_corrompido_no_s3_devolve_500_com_corpo(lambda_):
                     {"Bucket": "iceibank-comprovantes", "Key": "comprovantes/tx-5.json"})
     r = modulo.handler(_evento("tx-5"), None)
     assert r["statusCode"] == 500 and json.loads(r["body"])["txId"] == "tx-5"
+
+
+def test_txid_com_sublinhado_e_aceito_como_nas_agencias(lambda_):
+    """As agências aceitam '_' no txId (models.TxId, ex.: o "teste_1" do 6.5); a
+    consulta precisa aceitar o mesmo formato, senão o comprovante existe e dá 400."""
+    modulo, sd, _ = lambda_
+    sd.add_response("get_item", {}, {"TableName": "comprovantes", "Key": {"txId": {"S": "teste_1"}}})
+    assert modulo.handler(_evento("teste_1"), None)["statusCode"] == 404

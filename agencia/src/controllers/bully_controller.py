@@ -7,7 +7,7 @@
 - POST /bully/renunciar: funcionalidade adicional (D23). Um operador (D26) pede à
   líder que deixe a liderança por um tempo.
 
-As duas rotas POST são internas e exigem o x-token-interno (Sprint 4, seção 5.5
+/bully/eleicao e /bully/coordenador são internas e exigem o x-token-interno (Sprint 4, seção 5.5
 e decisão S4-D4). No Sprint 3 elas usavam um JWT de serviço que também dizia QUAL
 agência mandou; o segredo compartilhado não diz, então a checagem "o token é de
 outra agência" deixou de existir (perda discutida na Pergunta A4).

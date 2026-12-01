@@ -33,6 +33,7 @@ AWS_ENDPOINT_URL (no compose, http://localstack:4566), lido pelo próprio boto3.
 from __future__ import annotations
 
 import asyncio
+import traceback
 import json
 import os
 import threading
@@ -204,6 +205,7 @@ class EventosNuvem:
                 await self.drenar()
             except Exception as erro:  # noqa: BLE001 - o laço não pode morrer
                 print(f"[eventos_nuvem] erro no publicador do outbox: {type(erro).__name__}", flush=True)
+                traceback.print_exc()
 
     async def iniciar(self) -> None:
         if self.outbox:

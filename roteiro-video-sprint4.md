@@ -11,7 +11,7 @@ minutos.
 ## Antes de começar (fora da gravação)
 
 1. Abra o Docker Desktop e espere ele ficar verde.
-2. Confira o `.env` da raiz. Ele precisa ter o `TOKEN_INTERNO` e o
+2. Confira o `.env` da raiz. Ele precisa ter o `TOKEN_INTERNO`, o `JWT_SECRET` e o
    `LOCALSTACK_AUTH_TOKEN` (veja o `.env.example`).
    **Não abra o `.env` na gravação** e não rode `docker compose config` nem `env`: eles
    mostrariam os tokens.

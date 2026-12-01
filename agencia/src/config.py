@@ -10,8 +10,8 @@ import os
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 
-# TODO: substitua pelo seu OFFSET pessoal (dois últimos dígitos da matrícula/RA),
-# necessário apenas se for rodar em uma máquina compartilhada do laboratório.
+# OFFSET pessoal (dois últimos dígitos da matrícula/RA), pela variável de ambiente;
+# só é preciso numa máquina compartilhada do laboratório.
 OFFSET = int(os.environ.get("OFFSET", "0"))
 
 NUMERO_AGENCIAS = 3
@@ -61,9 +61,11 @@ def url_agencia(id_agencia: int) -> str:
 # Autenticação (Parte F)
 # ---------------------------------------------------------------------------
 
-# Segredo compartilhado entre as 3 agências. Em produção viria de um cofre de
-# segredos. Aqui dá para trocar por variável de ambiente, e tem um valor padrão de
-# desenvolvimento para o projeto rodar sem configuração extra.
+# Segredo compartilhado entre as 3 agências para assinar os tokens. Vem do .env
+# (JWT_SECRET). O docker compose exige a variável (Sprint 4): sem ela, qualquer
+# um que leia este arquivo no Git conseguiria assinar um token de operador. O
+# valor padrão abaixo só vale para rodar as agências direto com o uvicorn e para
+# os testes.
 JWT_SECRET = os.environ.get("JWT_SECRET", "iceibank-sprint1-segredo-compartilhado")
 JWT_ALGORITMO = "HS256"
 

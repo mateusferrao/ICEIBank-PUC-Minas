@@ -5,7 +5,7 @@
 #   docker compose --profile nuvem up -d  # inclui o LocalStack (Parte F)
 #
 # Segredos vêm do arquivo .env da raiz (NÃO versionado; modelo em .env.example):
-# TOKEN_INTERNO (obrigatório), LOCALSTACK_AUTH_TOKEN e SNS_TOPIC_ARN (Parte F).
+# TOKEN_INTERNO e JWT_SECRET (obrigatórios), LOCALSTACK_AUTH_TOKEN e SNS_TOPIC_ARN (Parte F).
 # Sprint 4: o RabbitMQ saiu (as transferências passam pelo 2PC), então não há
 # mais RABBITMQ_URL aqui.
 
@@ -16,6 +16,7 @@ services:
       AGENCIA_ID: "0"
       FALHA_2PC: "${FALHA_2PC_0:-}"
       TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
       PORTA_BASE: "4000"
       AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
       TZ: America/Sao_Paulo

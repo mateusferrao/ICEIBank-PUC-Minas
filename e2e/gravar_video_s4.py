@@ -69,7 +69,7 @@ def main() -> int:
     video = EVID / "video-sprint4.mp4"
     janelas = [xterm("Legenda", "100x11+1095+800", f"tail -n 9 -F {LEGENDA}", fs=11, bg="#1b3a5c")]
     # Os containers são recriados durante o demo: o laço reconecta o `logs -f`.
-    filtro = "2PC_DECISAO|2PC_ABORTO|2PC_BLOQUEADA|2PC_RESOLVIDA|_APLICADO|NUVEM_|FALHA INJETADA|BULLY_NOVO_LIDER|nuvem:"
+    filtro = "2PC_DECISAO|2PC_ABORTO|2PC_BLOQUEADA|2PC_RESOLVIDA|_APLICADO|NUVEM_|FALHA INJETADA|TORNOU_LIDER|nuvem:"
     janelas.append(xterm("docker compose logs -f", "100x50+1095+0",
                          f"while true; do docker compose logs -f --no-color --tail 0 agencia-0 agencia-1 agencia-2 "
                          f"2>/dev/null | grep --line-buffered -E '{filtro}'; sleep 1; done", fs=9))

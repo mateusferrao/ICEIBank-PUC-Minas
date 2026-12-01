@@ -1,3 +1,8 @@
+# HISTORICO (Sprint 2): este script NAO funciona com o codigo atual. No Sprint 4
+# o RabbitMQ saiu do sistema (transferencias passam pelo 2PC) e as agencias sobem
+# com Docker. A demonstracao atual e o demo-sprint4.ps1. Para rodar este script como
+# foi entregue, use o codigo do Sprint 2: git checkout 3167871
+#
 # Demonstracao guiada do Sprint 2 (RabbitMQ + relogio vetorial) e geracao das evidencias.
 #
 # Como usar (a partir da pasta agencia/):

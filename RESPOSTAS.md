@@ -181,7 +181,7 @@ As agências rodam em containers (Docker Compose); o comprovante roda em serverl
 
 Pré-requisitos: Docker Desktop e PowerShell. Para a Parte F, também uma conta do LocalStack (plano gratuito Hobby), cujo token vai no `.env`.
 
-1. Copie `.env.example` para `.env` na raiz (`Copy-Item .env.example .env`) e defina `TOKEN_INTERNO`.
+1. Copie `.env.example` para `.env` na raiz (`Copy-Item .env.example .env`) e defina `TOKEN_INTERNO` e `JWT_SECRET` (valores longos e aleatórios; o compose não sobe sem eles).
 2. `docker compose up --build -d` sobe as 3 agências (portas 4000, 4001 e 4002). O frontend web sobe com `docker compose --profile web up -d` (porta 5500).
 3. As rotas de conta e de transferência exigem login (JWT), como desde o Sprint 1:
    ```powershell
@@ -272,7 +272,7 @@ Isso foi testado de propósito:
 
 **2. Sem o volume, o que acontece com `down` + `up`? E um participante que perde o disco no meio do 2PC?**
 
-Sem volume, o estado fica na camada de escrita do container, que é apagada quando o container é removido (`docker compose down`). No `up`, a agência começa vazia: as contas somem. Foi medido com `down -v`, que remove os volumes ([`fase1-parte-a.md`](docs/sprint4/e2e/fase1-parte-a.md), verificação #30): a conta 0 respondeu 404 depois de subir de novo. Com o volume, `down` + `up` manteve tudo (verificação #24, soma 1750).
+Sem volume, o estado fica na camada de escrita do container, que é apagada quando o container é removido (`docker compose down`). No `up`, a agência começa vazia: as contas somem. Foi medido com `down -v`, que remove os volumes ([`fase1-parte-a.md`](docs/sprint4/e2e/fase1-parte-a.md), verificação #30): a conta 0 respondeu 404 depois de subir de novo. Com o volume, `down` + `up` manteve tudo (verificação #23, soma 1750).
 
 Um participante que votou SIM e perdeu o disco esquece:
 - a **promessa**: o registro `PREPARADO` daquele txId;
@@ -296,7 +296,7 @@ O cenário do roteiro, com a agência voltando a contar de `[0,0,0]`:
 
 **Neste projeto isso não acontece.** Desde o Sprint 2, ao subir, o relógio é reconstruído do próprio log (`relogio.restaurar` com o máximo de todos os vetores gravados). No Sprint 4, ele também é restaurado dos vetores guardados no estado durável (contas e registros do 2PC). Isso cobre a janela em que a agência cai depois de gravar o estado e antes de escrever o log (DECISOES, regra T3). Provas:
 - `test_relogio_nao_volta_atras_se_o_log_se_perdeu`: o log apagado, e o vetor continua crescendo;
-- [`fase1-parte-a.md`](docs/sprint4/e2e/fase1-parte-a.md), verificação #10: depois de `docker compose restart`, o vetor da conta foi de `[3,0,3]` para `[8,5,12]`.
+- [`fase1-parte-a.md`](docs/sprint4/e2e/fase1-parte-a.md), verificação #10: depois de `docker compose restart`, o vetor da conta foi de `[6,3,8]` para `[11,9,17]`.
 
 A correção simples que o roteiro pede é exatamente essa: ao subir, o relógio parte do máximo dos vetores já gravados em disco, em vez de zero.
 

@@ -34,7 +34,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | NG1 | Bloqueio do 2PC (provocar e observar, não resolver) | 2 | [x] bloqueio provocado e observado, não resolvido: cenário 5 (`bloqueio.png`, `fase4-falhas.md` 37-43); explicado na Q-D2 |
 | NG2 | Líder como ponto único de falha (transações em andamento resolvidas na recuperação, não por quem assume) | 2 | [x] a nova líder não adota a transação da antiga (409 `EM_ANDAMENTO`, cenário 4b); quem resolve é a antiga ao voltar; explicado na Q-D4 |
 | NG3 | Persistência de nível de produção (arquivo inteiro a cada mudança) | 2 | [x] o arquivo de estado é regravado inteiro a cada mudança (`armazenamento.py`); limite e política de limpeza discutidos na Q-E1 |
-| NG4 | Relógio vetorial: o roteiro supõe reinício em zero; aqui ele é restaurado (log + estado). Documentar na A3 | 2, DECISOES | [x] relógio restaurado do log e do estado ao subir; explicado no rascunho da A3 |
+| NG4 | Relógio vetorial: o roteiro supõe reinício em zero; aqui ele é restaurado (log + estado). Documentar na A3 | 2, DECISOES | [x] relógio restaurado do log e do estado ao subir; explicado no `RESPOSTAS.md`, Parte A, pergunta 3 |
 
 ## A - Persistência, containers e rotas internas (seção 5)
 
@@ -105,7 +105,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | D5 | Cenário 5: bloqueio com coordenador parado (`docker update --restart=no` antes da falha); reserva presa; saque do reservado → 422; termina ao religar | 8.5 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 37-43, log anexo; `bloqueio.png` |
 | D6 | Invariante em todo cenário: soma dos saldos constante e nenhuma reserva presa até 30 s depois que todas as agências voltam | 8 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md`: depois de cada repetição (até 40 s), soma 2000, nenhuma reserva, nenhuma participação PREPARADO e nenhuma coordenação sem confirmar |
 | D7 | Registro no `RESPOSTAS.md` por cenário: feito, esperado, observado (log), invariante | 8.6 | 4 | [x] `RESPOSTAS.md`, Sprint 4, Parte D, "Registro por cenário (8.6)" |
-| D8 | Divergências do roteiro investigadas e documentadas | 8.6 | 4 | [x] DECISOES, "Observações sobre o próprio roteiro" (8.2/8.3 caminho da decisão, 8.3/8.4 o que o cliente vê, 8.5 `--restart=no`); RASCUNHO Parte D |
+| D8 | Divergências do roteiro investigadas e documentadas | 8.6 | 4 | [x] DECISOES, "Observações sobre o próprio roteiro" (8.2/8.3 caminho da decisão, 8.3/8.4 o que o cliente vê, 8.5 `--restart=no`); `RESPOSTAS.md`, Parte D (registro por cenário) |
 | D9 | `participante-antes-de-aplicar` também exercitado (ponto da tabela da seção 8) | 8 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 35-36 e log anexo |
 
 ## E - Observabilidade (seção 9)

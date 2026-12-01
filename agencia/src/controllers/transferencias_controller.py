@@ -69,7 +69,7 @@ async def executar(estado, *, tx_id: str, id_origem: int, id_destino: int, valor
     Devolve (status HTTP, corpo)."""
     bully = estado.bully
     if bully is None:
-        lider = estado.id_agencia  # BULLY=0: a própria agência coordena (testes e demo do Sprint 2)
+        lider = estado.id_agencia  # BULLY=0: a própria agência coordena (testes sem o Bully)
     else:
         lider = bully.lider
         if lider is None or bully.eleicao_em_andamento or (lider == estado.id_agencia and bully.recusando()):

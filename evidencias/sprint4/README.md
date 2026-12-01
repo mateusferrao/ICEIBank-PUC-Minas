@@ -18,12 +18,12 @@ Por terem sido gerados nesse ambiente:
 - o terminal da esquerda é um xterm com o PowerShell 7 no Linux, não o Windows Terminal.
   O título da janela diz "Windows PowerShell" só para identificar o papel dela;
 - os comandos digitados aparecem em amarelo, depois de um prompt `PS ~/ICEIBank-PUC-Minas>`.
-  São os comandos do roteiro, com os ajustes do projeto: JWT no lugar de `x-usuario`,
+  São os comandos do roteiro, com os ajustes do projeto: o JWT do Sprint 1 em `-Headers $auth`,
   corpo `{"id", "nomeAluno", "saldoInicial"}` e `transacoes.py` no lugar de `transacoes.js`.
   Veja a tabela "Comandos do roteiro neste projeto" no `RESPOSTAS.md`;
 - quando o print pede, a janela da direita mostra o `docker compose logs -f` das agências,
-  filtrado por `grep` para os eventos do assunto: `2PC_*`, `FALHA INJETADA`,
-  `BULLY_NOVO_LIDER` e `NUVEM_*`.
+  filtrado por `grep` para os eventos do assunto: `2PC_*`, `FALHA INJETADA` e
+  `NUVEM_*`.
 
 **Segredos fora da tela.** O `TOKEN_INTERNO` e o token do LocalStack ficam só no `.env`,
 que está no `.gitignore`. Os comandos usam `$env:TOKEN_INTERNO`, que é carregado do `.env`
@@ -78,7 +78,7 @@ roteiro, para mostrar o comportamento pedido na tarefa 10.6. Só o print
 | `falha-participante.png` | 4.2, 8.2 | `FALHA_2PC_0=participante-apos-votar`: a agência 0 grava o voto SIM e cai (`FALHA INJETADA`). A coordenadora não recebe o voto (`2PC_VOTO_TIMEOUT`) e decide ABORT; o cliente recebe 422 com o motivo "A agência 0 não respondeu a tempo.". O `restart: on-failure` traz a agência 0 de volta, ela recebe o ABORT pela reentrega (`2PC_ABORT_APLICADO`), a reserva sai e os saldos continuam os de antes |
 | `falha-coordenador.png` | 4.2, 8.3 | `FALHA_2PC_2=coordenador-antes-de-decidir`: a líder 2 recebe os votos SIM e cai antes de gravar a decisão. O `restart: on-failure` a traz de volta em cerca de 1 s; o `recuperar()` grava o aborto presumido (`2PC_ABORTO_PRESUMIDO`) e entrega o ABORT. O cliente recebe 422 ("A coordenadora caiu antes de decidir; ao voltar, abortou a transação"), as reservas saem e os saldos continuam os de antes |
 | `bloqueio.png` | 4.2, 8.5 | A mesma queda do 8.3, mas com `docker update --restart=no`, então a líder não volta. O cliente recebe **503** (resultado incerto, com o txId), a agência 2 aparece `Exited (1)`, e os participantes registram `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`. A conta 0 fica com R$ 60,00 reservados, e um saque de R$ 1.000,00 é recusado (**422**, "R$ 940,00 disponíveis; R$ 60,00 reservados por uma transferência em andamento"). Quando a 2 volta (`docker compose start`), ela presume o ABORT, os participantes resolvem a dúvida (`2PC_RESOLVIDA_POR_CONSULTA`) e a reserva sai |
-| `transacoes-js.png` | 4.2, 9.2 | A saída do `agencia/transacoes.py` (o `transacoes.js` do roteiro, em Python) duas vezes: durante um bloqueio, com a participação PREPARADO "em dúvida" e a coordenação PREPARANDO; e depois de um COMMIT, com os votos de cada participante, a decisão e as confirmações |
+| `transacoes-js.png` | 4.2, 9.2 | A saída do `agencia/transacoes.py` (o `transacoes.js` do roteiro, em Python) duas vezes: durante um bloqueio, com a participação PREPARADO "em dúvida" nas agências 0 e 1 e a agência 2, a coordenadora, fora do ar (por isso não aparece a coordenação); e depois de um COMMIT, com os votos de cada participante, a decisão e as confirmações |
 | `localstack-saude.png` | 4.2, 10.6 | `docker compose --profile nuvem ps` com o LocalStack; `_localstack/health` com sns, sqs, lambda, s3, dynamodb, apigateway, iam e logs disponíveis ou rodando; `_localstack/info` com a versão e `is_license_activated: True` |
 | `comprovante-s3-dynamo.png` | 4.2, 10.6 | Uma transferência COMMIT e uma ABORT. Depois, os dois comprovantes no S3 (`s3 ls` e o JSON de um deles com `s3 cp`) e os dois itens no DynamoDB (`dynamodb scan`), gerados pela Lambda `gerar-comprovante` |
 | `api-comprovante.png` | 4.2, 10.6 | `GET .../comprovantes/{txId}` pelo API Gateway → 200 com o índice (DynamoDB) e o comprovante (S3), servido pela Lambda `consultar-comprovante`; um txId inexistente → **404** com a mensagem explicando que o comprovante leva alguns segundos para aparecer |

@@ -21,6 +21,7 @@ Além do código de referência (DECISOES):
 from __future__ import annotations
 
 import asyncio
+import traceback
 import os
 import time
 import uuid
@@ -65,7 +66,7 @@ class Coordenador:
         self._tarefa: asyncio.Task | None = None
         self._reentregando = False
         self._em_entrega: set[str] = set()  # entregas em curso no próprio coordenar()
-        self.eventos_nuvem = None  # Parte F: publica o comprovante (melhor esforço); ver main.py
+        self.eventos_nuvem = None  # Parte F: publica o comprovante (com o outbox, até o SNS aceitar); ver main.py
 
     # ------------------------------------------------------------- ajudantes
     @property
@@ -272,11 +273,15 @@ class Coordenador:
             p.update(voto=dados["voto"], motivo=dados.get("motivo"), codigo=dados.get("codigo"))
             if dados.get("coordenadorDaTransacao") is not None:
                 p["coordenadorDaTransacao"] = dados["coordenadorDaTransacao"]
-        except Exception:  # noqa: BLE001 - rede, prazo ou resposta estranha: conta como NAO
+        except (httpx.HTTPError, TimeoutError, ValueError):  # rede, prazo ou resposta que não é JSON
             # Sem resposta dentro do prazo conta como NAO.
             p.update(voto="NAO", motivo=f"A agência {p['agencia']} não respondeu a tempo.", codigo="NAO_RESPONDEU")
             estado.registro.registrar("2PC_VOTO_TIMEOUT", estado.relogio.evento_local(),
                                       {"txId": tx_id, "agencia": p["agencia"]})
+        except Exception:  # noqa: BLE001 - erro do próprio código: também NAO (seguro), mas visível
+            traceback.print_exc()
+            p.update(voto="NAO", motivo=f"Erro interno ao pedir o voto da agência {p['agencia']}.",
+                     codigo="ERRO_INTERNO")
 
     # ------------------------------------------------------------- entregar
     async def _entregar(self, coord: dict) -> None:
@@ -307,7 +312,10 @@ class Coordenador:
                 r = await self.cliente.post(f"{config.url_agencia(p['agencia'])}/2pc/decidir", json=corpo,
                                             headers=self._cabecalho(), timeout=self.timeout)
             dados = r.json() if r.content else {}
-        except Exception:  # noqa: BLE001 - participante fora do ar: a reentrega tenta de novo
+        except (httpx.HTTPError, TimeoutError, ValueError):  # participante fora do ar: a reentrega tenta de novo
+            return
+        except Exception:  # noqa: BLE001 - erro do próprio código: mostra e deixa a reentrega tentar
+            traceback.print_exc()
             return
         if isinstance(dados, dict):
             self._receber_vetor(dados.get("vetorEnvio"))
@@ -369,6 +377,7 @@ class Coordenador:
                 await self.reentregar_pendentes()
             except Exception as erro:  # noqa: BLE001 - o laço não pode morrer
                 print(f"[Agência {self.id}] erro na reentrega: {type(erro).__name__}", flush=True)
+                traceback.print_exc()
 
     async def iniciar(self) -> None:
         self._tarefa = asyncio.create_task(self._laco())

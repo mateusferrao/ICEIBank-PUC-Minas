@@ -17,7 +17,11 @@
 # Funciona no Windows PowerShell 5.1 e no PowerShell 7.
 param([switch]$SemPausa, [switch]$SemNuvem, [switch]$SemFalhas)
 
-$ErrorActionPreference = "Stop"
+# "Continue", e nao "Stop": no Windows PowerShell 5.1, o "2>&1" num comando nativo
+# transforma cada linha do stderr (o docker compose escreve o progresso nele) em
+# erro, e com "Stop" o script pararia no primeiro "Container ... Started". Os erros
+# que importam sao conferidos (o $LASTEXITCODE do "up" e os status da API).
+$ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"  # sem a barra "Reading web response stream" na tela
 $raiz = Split-Path -Parent $PSScriptRoot
 Set-Location $raiz
@@ -118,6 +122,7 @@ if ($nuvem) {
 } else {
   docker compose up --build -d 2>&1 | Select-Object -Last 4 | Out-Host
 }
+if ($LASTEXITCODE -ne 0) { throw "docker compose up falhou (veja a mensagem acima; o .env tem TOKEN_INTERNO e JWT_SECRET?)" }
 0..2 | ForEach-Object { EsperarAgencia (4000 + $_) }
 EsperarLider
 docker compose ps --format "table {{.Service}}\t{{.Status}}" | Out-Host

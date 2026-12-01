@@ -41,6 +41,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cluster import AGENCIA, PYTHON, RABBITMQ_URL, RAIZ, Cluster, Relatorio, esperar, eventos, url  # noqa: E402
 
 sys.path.insert(0, str(AGENCIA))
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(RAIZ / ".env")  # o JWT_SECRET do .env, o mesmo que as agências leem ao subir
 from src.config import JWT_SECRET  # noqa: E402  (o mesmo segredo que as agências usam)
 
 

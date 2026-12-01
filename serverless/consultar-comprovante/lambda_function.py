@@ -29,7 +29,7 @@ from botocore.exceptions import ClientError
 
 BUCKET = os.environ.get("BUCKET", "iceibank-comprovantes")
 TABELA = os.environ.get("TABELA", "comprovantes")
-TX_ID = re.compile(r"^[A-Za-z0-9-]{1,100}$")
+TX_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")  # o mesmo formato que as agências aceitam (models.TxId)
 _DESSERIALIZAR = TypeDeserializer()
 
 _clientes: dict = {}
@@ -63,7 +63,7 @@ def _resposta(status: int, corpo: dict) -> dict:
 
 def handler(event, context):
     tx_id = ((event or {}).get("pathParameters") or {}).get("txId") or ""
-    if not TX_ID.match(tx_id):
+    if not TX_ID.fullmatch(tx_id):
         return _resposta(400, {"erro": "txId inválido.", "txId": tx_id})
 
     try:
