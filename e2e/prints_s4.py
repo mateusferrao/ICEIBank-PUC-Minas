@@ -281,5 +281,83 @@ Cmd 'Remove-Item Env:FALHA_2PC_2; Get-Date'
                    capture_output=True)
     _recriar_sem_falhas()
 
+# ---------------------------------------------------------------- Fase 5 (Parte F)
+NUVEM = ["-f", "docker-compose.yml", "-f", "e2e/validacao/compose.nuvem.yml", "--profile", "nuvem"]
+API_COMPROVANTES = "http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes"
+
+
+def _nuvem_do_zero() -> None:
+    """Sobe agências + LocalStack (o override de validação só existe aqui, fora da
+    tela), cria os recursos com o init.sh e as contas 0 e 1."""
+    import httpx
+
+    from compose import login, url
+    os.environ["SNS_TOPIC_ARN"] = "arn:aws:sns:us-east-1:000000000000:iceibank-transferencias-concluidas"
+    compose("down", "-v", "--remove-orphans", checar=False)
+    compose(*NUVEM, "down", "-v", "--remove-orphans", checar=False)
+    subprocess.run(["pwsh", "-NoProfile", "-File", "serverless/empacotar.ps1"], cwd=RAIZ, capture_output=True)
+    compose(*NUVEM, "up", "--build", "-d")
+    esperar_no_ar()
+    esperar_lider(2, timeout=60)
+    for _ in range(90):
+        try:
+            if httpx.get("http://localhost:4566/_localstack/health", timeout=3).json()["services"].get("lambda"):
+                break
+        except (httpx.HTTPError, ValueError, KeyError):
+            pass
+        time.sleep(2)
+    subprocess.run(["docker", "compose", "exec", "-T", "localstack", "sh", "/scripts/init.sh"], cwd=RAIZ,
+                   capture_output=True, timeout=600)
+    for c, saldo in ((0, 1000), (1, 500)):
+        httpx.post(f"{url(c % 3)}/contas", json={"id": c, "nomeAluno": "Ana", "saldoInicial": saldo},
+                   headers=login(c % 3))
+
+
+def fase5() -> None:
+    _nuvem_do_zero()
+    capturar("localstack-saude", largura_ps="150x64+0+0", espera=22, script=r"""
+Cmd 'Get-Date'
+Cmd 'docker compose --profile nuvem ps --format "table {{.Service}}\t{{.Image}}\t{{.Status}}"'
+Cmd '(Invoke-RestMethod -Uri "http://localhost:4566/_localstack/health").services | Select-Object sns, sqs, lambda, s3, dynamodb, apigateway, iam, logs | Format-List'
+Cmd 'Invoke-RestMethod -Uri "http://localhost:4566/_localstack/info" | Format-List version, edition, is_license_activated'
+Cmd 'Get-Date'
+""")
+    # A 1ª execução da Lambda é lenta (partida a frio): o print espera o comprovante aparecer.
+    capturar("comprovante-s3-dynamo", largura_ps="190x80+0+0", fs=10, espera=70, script=r"""
+Cmd 'Get-Date'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+Cmd '$tr = Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":100}''; $tr | Format-List txId, resultado, coordenador'
+Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":5000}'' } catch { $ab = $_.ErrorDetails.Message | ConvertFrom-Json; "StatusCode: " + [int]$_.Exception.Response.StatusCode + "  txId: " + $ab.txId + "  resultado: " + $ab.resultado }'
+Cmd 'do { Start-Sleep -Seconds 2 } until ([int](docker compose exec localstack awslocal dynamodb scan --table-name comprovantes --select COUNT --query Count --output text) -ge 2)'
+Cmd 'docker compose exec localstack awslocal s3 ls s3://iceibank-comprovantes/comprovantes/'
+Cmd 'docker compose exec localstack awslocal s3 cp "s3://iceibank-comprovantes/comprovantes/$($tr.txId).json" -'
+Cmd 'docker compose exec localstack awslocal dynamodb scan --table-name comprovantes --query "Items[].{txId:txId.S,resultado:resultado.S,valor:valor.N,origem:idOrigem.N,destino:idDestino.N,emitidoEm:emitidoEm.S}" --output table'
+Cmd 'Get-Date'
+""")
+    capturar("api-comprovante", largura_ps="150x64+0+0", espera=20, script=r"""
+Cmd 'Get-Date'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+Cmd '$tr = Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":25}''; $tr.txId'
+Cmd 'do { Start-Sleep -Seconds 2 } until ([int](docker compose exec localstack awslocal dynamodb scan --table-name comprovantes --select COUNT --query Count --output text) -ge 3)'
+Cmd '$c = Invoke-RestMethod -Uri "{API}/$($tr.txId)"; $c.indice | Format-List; $c.comprovante | Format-List'
+Cmd 'try { Invoke-RestMethod -Uri "{API}/00000000-0000-0000-0000-000000000000" } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message }'
+Cmd 'Get-Date'
+""".replace("{API}", API_COMPROVANTES))
+    capturar("nuvem-fora-do-ar", largura_ps="132x72+0+0", fs=10, espera=75,
+             logs="agencia-2 2>&1 | grep --line-buffered -E 'NUVEM_|2PC_DECISAO_'", script=r"""
+Cmd 'Get-Date'
+Cmd 'docker compose stop localstack'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+Cmd 'Measure-Command { $script:tr = Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":10}'' } | Select-Object TotalSeconds'
+Cmd '$tr | Format-List txId, resultado, mensagem'
+Cmd 'Start-Sleep -Seconds 3; docker compose logs agencia-2 | Select-String "NUVEM_PUBLICACAO_FALHOU"'
+Cmd 'docker compose start localstack'
+Cmd 'do { Start-Sleep -Seconds 2 } until ($(try { (Invoke-RestMethod -Uri "http://localhost:4566/_localstack/health" -TimeoutSec 2).services.lambda } catch { $null }))'
+Cmd 'docker compose exec localstack sh /scripts/init.sh'
+Cmd 'try { Invoke-RestMethod -Uri "{API}/$($tr.txId)" } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message }'
+Cmd 'Get-Date'
+""".replace("{API}", API_COMPROVANTES))
+
+
 if __name__ == "__main__":
-    {"fase1": fase1, "fase3": fase3, "fase4": fase4}[sys.argv[1]]()
+    {"fase1": fase1, "fase3": fase3, "fase4": fase4, "fase5": fase5}[sys.argv[1]]()

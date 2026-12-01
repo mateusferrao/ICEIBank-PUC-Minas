@@ -146,6 +146,70 @@ def transacoes_py() -> str:
     return r.stdout + r.stderr
 
 
+def cenario_2(rel: Relatorio, total: float, repeticoes: int = REPETICOES, prefixo: str = "") -> list:
+    """Seção 8.2: participante (a 0) cai depois de votar SIM. Devolve o txId de cada repetição."""
+    tx_ids: list = []
+    for n in range(1, repeticoes + 1):
+        ligar_falha(0, "participante-apos-votar")
+        esperar_lider(2, timeout=30)  # a 0 recriada provoca eleição: espera acalmar antes de transferir
+        desde = agora()
+        antes, ev0 = reinicios("agencia-0"), len(eventos(0))
+        st, corpo = transferir(1, 70)  # entrada pela 1: a 0 é a que vai cair
+        voltou = esperar(lambda: reinicios("agencia-0") > antes, timeout=30)
+        esperar_no_ar((0,))
+        rel.checar(f"{prefixo}cenário 2 ({n}/{repeticoes}): a 0 caiu depois de gravar o voto SIM; o coordenador não recebeu o voto "
+                   "(conta como NAO) e decidiu ABORT; o Docker reiniciou a 0 (restart: on-failure)",
+                   st == 422 and voltou, f"{st} {str(corpo)[:160]}; reinícios {antes}->{reinicios('agencia-0')}")
+        resolveu = esperar(lambda: conta(0)["reservado"] == 0.0, timeout=30)
+        novos = tipos_desde(0, ev0)
+        caminho = ("2PC_RESOLVIDA_POR_CONSULTA" if "2PC_RESOLVIDA_POR_CONSULTA" in novos
+                   else "reentrega do ABORT pela coordenadora" if "2PC_ABORT_APLICADO" in novos else "?")
+        rel.checar(f"{prefixo}cenário 2 ({n}/{repeticoes}): ao voltar, a 0 estava com a promessa (voto SIM) gravada e soube do ABORT "
+                   f"({caminho}); reserva liberada", resolveu and "2PC_VOTO_SIM" in novos and caminho != "?",
+                   f"eventos novos na 0: {[t for t in novos if t.startswith('2PC_')]}")
+        tx_ids.append(corpo.get("txId") if isinstance(corpo, dict) else None)
+        invariante(rel, f"{prefixo}cenário 2 ({n}/{repeticoes})", total)
+        if n == 1:
+            trecho(rel, f"{prefixo}Log do cenário 2 (repetição 1)", desde, corpo.get("txId") if isinstance(corpo, dict) else None)
+        desligar_falhas()
+    return tx_ids
+
+
+def cenario_3(rel: Relatorio, total: float, repeticoes: int = REPETICOES, prefixo: str = "") -> list:
+    """Seção 8.3: coordenador (a líder 2) cai antes de decidir. Devolve o txId de cada repetição."""
+    tx_ids: list = []
+    for n in range(1, repeticoes + 1):
+        esperar_lider(2, timeout=30)
+        ligar_falha(2, "coordenador-antes-de-decidir")
+        esperar_lider(2, timeout=30)
+        desde = agora()
+        antes, ev2, ev0, ev1 = reinicios("agencia-2"), len(eventos(2)), len(eventos(0)), len(eventos(1))
+        st, corpo = transferir(0, 40)
+        reservado_durante = conta(0)["reservado"]
+        voltou = esperar(lambda: reinicios("agencia-2") > antes, timeout=30)
+        esperar_no_ar((2,))
+        presumido = esperar(lambda: "2PC_ABORTO_PRESUMIDO" in tipos_desde(2, ev2), timeout=30)
+        liberou = esperar(lambda: conta(0)["reservado"] == 0.0, timeout=30)
+        motivo_ok = st != 422 or (isinstance(corpo, dict) and corpo.get("codigos") == ["ABORTO_PRESUMIDO"])
+        votaram = all("2PC_VOTO_SIM" in tipos_desde(i, ev) for i, ev in ((0, ev0), (1, ev1)))
+        rel.checar(f"{prefixo}cenário 3 ({n}/{repeticoes}): a líder caiu depois dos votos SIM; o cliente recebeu {st} (422 com o "
+                   "código ABORTO_PRESUMIDO se a 2 voltou dentro da espera da agência de entrada, 503 se não); "
+                   "as agências 0 e 1 registraram 2PC_VOTO_SIM (ficaram em dúvida, com a reserva feita); a 2 "
+                   "reiniciou, recuperar() registrou 2PC_ABORTO_PRESUMIDO e as reservas foram liberadas",
+                   st in (0, 422, 503) and motivo_ok and votaram and voltou and presumido and liberou,
+                   f"resposta {st} {str(corpo)[:120]}; reservado logo depois: {reservado_durante}; caminho na 0: "
+                   + ("consulta do próprio participante (2PC_RESOLVIDA_POR_CONSULTA)"
+                      if "2PC_RESOLVIDA_POR_CONSULTA" in tipos_desde(0, ev0)
+                      else "2PC_ABORT_APLICADO sem consulta própria: a decisão veio da resposta à agência de entrada "
+                           "(a 0, regra T7) ou da reentrega; o log anexo mostra qual"))
+        tx_ids.append(corpo.get("txId") if isinstance(corpo, dict) else None)
+        invariante(rel, f"{prefixo}cenário 3 ({n}/{repeticoes})", total)
+        if n == 1:
+            trecho(rel, f"{prefixo}Log do cenário 3 (repetição 1)", desde, corpo.get("txId") if isinstance(corpo, dict) else None)
+        desligar_falhas()
+    return tx_ids
+
+
 def roteiro(rel: Relatorio) -> None:
     subir_do_zero()
     rel.checar("3 agências no ar e Bully na líder 2", esperar_lider(2))
@@ -178,59 +242,8 @@ def roteiro(rel: Relatorio) -> None:
         if n == 1:
             trecho(rel, "Log do cenário 1 (repetição 1)", desde, corpo.get("txId") if isinstance(corpo, dict) else None)
 
-    # --- Cenário 2: participante cai depois de votar ------------------------------
-    for n in range(1, REPETICOES + 1):
-        ligar_falha(0, "participante-apos-votar")
-        esperar_lider(2, timeout=30)  # a 0 recriada provoca eleição: espera acalmar antes de transferir
-        desde = agora()
-        antes, ev0 = reinicios("agencia-0"), len(eventos(0))
-        st, corpo = transferir(1, 70)  # entrada pela 1: a 0 é a que vai cair
-        voltou = esperar(lambda: reinicios("agencia-0") > antes, timeout=30)
-        esperar_no_ar((0,))
-        rel.checar(f"cenário 2 ({n}/3): a 0 caiu depois de gravar o voto SIM; o coordenador não recebeu o voto "
-                   "(conta como NAO) e decidiu ABORT; o Docker reiniciou a 0 (restart: on-failure)",
-                   st == 422 and voltou, f"{st} {str(corpo)[:160]}; reinícios {antes}->{reinicios('agencia-0')}")
-        resolveu = esperar(lambda: conta(0)["reservado"] == 0.0, timeout=30)
-        novos = tipos_desde(0, ev0)
-        caminho = ("2PC_RESOLVIDA_POR_CONSULTA" if "2PC_RESOLVIDA_POR_CONSULTA" in novos
-                   else "reentrega do ABORT pela coordenadora" if "2PC_ABORT_APLICADO" in novos else "?")
-        rel.checar(f"cenário 2 ({n}/3): ao voltar, a 0 estava com a promessa (voto SIM) gravada e soube do ABORT "
-                   f"({caminho}); reserva liberada", resolveu and "2PC_VOTO_SIM" in novos and caminho != "?",
-                   f"eventos novos na 0: {[t for t in novos if t.startswith('2PC_')]}")
-        invariante(rel, f"cenário 2 ({n}/3)", total)
-        if n == 1:
-            trecho(rel, "Log do cenário 2 (repetição 1)", desde, corpo.get("txId") if isinstance(corpo, dict) else None)
-        desligar_falhas()
-
-    # --- Cenário 3: coordenador cai antes de decidir ----------------------------------
-    for n in range(1, REPETICOES + 1):
-        esperar_lider(2, timeout=30)
-        ligar_falha(2, "coordenador-antes-de-decidir")
-        esperar_lider(2, timeout=30)
-        desde = agora()
-        antes, ev2, ev0, ev1 = reinicios("agencia-2"), len(eventos(2)), len(eventos(0)), len(eventos(1))
-        st, corpo = transferir(0, 40)
-        reservado_durante = conta(0)["reservado"]
-        voltou = esperar(lambda: reinicios("agencia-2") > antes, timeout=30)
-        esperar_no_ar((2,))
-        presumido = esperar(lambda: "2PC_ABORTO_PRESUMIDO" in tipos_desde(2, ev2), timeout=30)
-        liberou = esperar(lambda: conta(0)["reservado"] == 0.0, timeout=30)
-        motivo_ok = st != 422 or (isinstance(corpo, dict) and corpo.get("codigos") == ["ABORTO_PRESUMIDO"])
-        votaram = all("2PC_VOTO_SIM" in tipos_desde(i, ev) for i, ev in ((0, ev0), (1, ev1)))
-        rel.checar(f"cenário 3 ({n}/3): a líder caiu depois dos votos SIM; o cliente recebeu {st} (422 com o "
-                   "código ABORTO_PRESUMIDO se a 2 voltou dentro da espera da agência de entrada, 503 se não); "
-                   "as agências 0 e 1 registraram 2PC_VOTO_SIM (ficaram em dúvida, com a reserva feita); a 2 "
-                   "reiniciou, recuperar() registrou 2PC_ABORTO_PRESUMIDO e as reservas foram liberadas",
-                   st in (0, 422, 503) and motivo_ok and votaram and voltou and presumido and liberou,
-                   f"resposta {st} {str(corpo)[:120]}; reservado logo depois: {reservado_durante}; caminho na 0: "
-                   + ("consulta do próprio participante (2PC_RESOLVIDA_POR_CONSULTA)"
-                      if "2PC_RESOLVIDA_POR_CONSULTA" in tipos_desde(0, ev0)
-                      else "2PC_ABORT_APLICADO sem consulta própria: a decisão veio da resposta à agência de entrada "
-                           "(a 0, regra T7) ou da reentrega; o log anexo mostra qual"))
-        invariante(rel, f"cenário 3 ({n}/3)", total)
-        if n == 1:
-            trecho(rel, "Log do cenário 3 (repetição 1)", desde, corpo.get("txId") if isinstance(corpo, dict) else None)
-        desligar_falhas()
+    cenario_2(rel, total)
+    cenario_3(rel, total)
 
     # --- Cenário 4: coordenador cai depois de decidir COMMIT ---------------------------
     for n in range(1, REPETICOES + 1):
