@@ -46,16 +46,19 @@ Set-Location /home/user/ICEIBank-PUC-Minas
 
 
 def _no_escopo_do_script(script: str) -> str:
-    """`Cmd '...'` vira `. (Cmd '...')` (e o mesmo para os here-strings @'...'@)."""
+    """`Cmd '...'` vira `. (Cmd '...') | Out-Host` (e o mesmo para os here-strings
+    @'...'@). O Out-Host mostra a saída na hora: sem ele, o PowerShell segura a
+    formatação da última saída enquanto o script segue (o Start-Sleep do fim), e
+    o Get-Date final não aparecia no print."""
     saida = []
     dentro = False
     for linha in script.split("\n"):
         if linha.startswith("Cmd @'"):
             linha, dentro = ". (" + linha, True
         elif dentro and linha.startswith("'@"):
-            linha, dentro = "'@)" + linha[2:], False
+            linha, dentro = "'@) | Out-Host" + linha[2:], False
         elif linha.startswith("Cmd '"):
-            linha = ". (" + linha.rstrip() + ")"
+            linha = ". (" + linha.rstrip() + ") | Out-Host"
         saida.append(linha)
     return "\n".join(saida)
 
@@ -66,7 +69,8 @@ def xterm(titulo: str, geometria: str, comando: str, fs: int = 11) -> subprocess
                             env=ENV_X, cwd=RAIZ)
 
 
-def capturar(nome: str, script: str, espera: float, logs: str | None = None, largura_ps: str = "150x64+0+0") -> Path:
+def capturar(nome: str, script: str, espera: float, logs: str | None = None, largura_ps: str = "150x64+0+0",
+             fs: int = 11) -> Path:
     """Roda `script` num PowerShell em xterm e, se pedido, um `docker compose logs -f`
     à direita; espera `espera` segundos e tira o print da tela inteira."""
     EVID.mkdir(parents=True, exist_ok=True)
@@ -78,7 +82,7 @@ def capturar(nome: str, script: str, espera: float, logs: str | None = None, lar
                              f"docker compose logs -f --no-color --tail 0 {logs}", fs=9))
         time.sleep(1.5)
     janelas.append(xterm("Windows PowerShell", largura_ps,
-                         f"env -u LC_ALL LANG=pt_BR.UTF-8 pwsh -NoProfile -File {arq}"))
+                         f"env -u LC_ALL LANG=pt_BR.UTF-8 pwsh -NoProfile -File {arq}", fs=fs))
     time.sleep(espera)
     destino = EVID / f"{nome}.png"
     subprocess.run(["import", "-window", "root", str(destino)], env=ENV_X, check=True)
@@ -168,5 +172,105 @@ Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method
 ''' + SALDOS + "\nCmd 'Get-Date'\n", espera=18, logs=LOGS_2PC)
 
 
+LOGS_FALHA = "agencia-0 agencia-1 agencia-2 2>&1 | grep --line-buffered -E '2PC_|FALHA|BULLY_NOVO_LIDER|Application startup'"
+
+# O transacoes.py roda no host (como o "node transacoes.js" do roteiro), com o
+# token carregado do .env para a variável de ambiente, sem imprimir o valor.
+TRANSACOES = r"""
+Cmd 'Push-Location agencia; .venv/bin/python transacoes.py; Pop-Location'
+"""
+
+
+LOGIN_DUPLO = r"""
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+""" + SALDOS.split("\n")[1] + "\n"
+TABELA = SALDOS.split("\n")[2] + "\n"
+
+
+def _contas_fase4() -> None:
+    import httpx
+
+    from compose import login, subir_do_zero, url
+    subir_do_zero()
+    esperar_lider(2)
+    for c, saldo in ((0, 1000), (1, 500)):
+        httpx.post(f"{url(c % 3)}/contas", json={"id": c, "nomeAluno": "Ana", "saldoInicial": saldo},
+                   headers=login(c % 3))
+
+
+def _recriar_sem_falhas() -> None:
+    compose("up", "-d", "agencia-0", "agencia-1", "agencia-2")
+    esperar_no_ar()
+    esperar_lider(2, timeout=40)
+
+
+def fase4() -> None:
+    _contas_fase4()
+    # 8.2: a agência 0 (participante do débito) cai depois de gravar o voto SIM.
+    capturar("falha-participante", largura_ps="132x72+0+0", fs=10, logs=LOGS_FALHA, espera=54, script=r"""
+Cmd 'Get-Date'
+Cmd '$env:FALHA_2PC_0 = "participante-apos-votar"'
+Cmd 'docker compose up -d agencia-0 2>&1 | Select-Object -Last 1'
+Cmd @'
+{ESPERA0}
+'@
+Cmd 'docker compose exec agencia-0 sh -c "rm -f /dados/falha-*"'
+""".replace("{ESPERA0}", ESPERAR_AGENCIA.replace("{porta}", "4000")) + LOGIN_DUPLO + TABELA + r"""
+Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4001/transferencias" -Method Post -ContentType "application/json" -Headers $a1 -Body ''{"idOrigem":0,"idDestino":1,"valor":70}'' } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message | ConvertFrom-Json | Format-List resultado, motivos, coordenador }'
+Cmd 'Start-Sleep -Seconds 12; docker compose ps agencia-0 --format "table {{.Service}}\t{{.Status}}"'
+""" + TABELA + r"""
+Cmd 'Remove-Item Env:FALHA_2PC_0'
+Cmd 'Get-Date'
+""")
+    _recriar_sem_falhas()
+    # 8.3: a líder 2 cai depois dos votos SIM, antes de gravar a decisão.
+    capturar("falha-coordenador", largura_ps="132x72+0+0", fs=10, logs=LOGS_FALHA, espera=58, script=r"""
+Cmd 'Get-Date'
+Cmd '$env:FALHA_2PC_2 = "coordenador-antes-de-decidir"'
+Cmd 'docker compose up -d agencia-2 2>&1 | Select-Object -Last 1'
+Cmd @'
+{ESPERA2}
+'@
+Cmd 'docker compose exec agencia-2 sh -c "rm -f /dados/falha-*"'
+Cmd 'Start-Sleep -Seconds 4; (Invoke-RestMethod -Uri "http://localhost:4000/bully/lider").liderAtual'
+""".replace("{ESPERA2}", ESPERAR_AGENCIA.replace("{porta}", "4002")) + LOGIN_DUPLO + TABELA + r"""
+Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":40}'' } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; ($_.ErrorDetails.Message | ConvertFrom-Json).detail }'
+Cmd 'Start-Sleep -Seconds 8; docker compose ps agencia-2 --format "table {{.Service}}\t{{.Status}}"'
+""" + TABELA + r"""
+Cmd 'Remove-Item Env:FALHA_2PC_2'
+Cmd 'Get-Date'
+""")
+    _recriar_sem_falhas()
+    # 8.5: a mesma queda, mas a líder não volta (restart desligado só para o cenário).
+    compose("up", "-d", "agencia-2", env={"FALHA_2PC_2": "coordenador-antes-de-decidir"})
+    esperar_no_ar()
+    compose("exec", "-T", "agencia-2", "sh", "-c", "rm -f /dados/falha-*")
+    esperar_lider(2, timeout=40)
+    capturar("bloqueio", largura_ps="132x72+0+0", fs=10, logs=LOGS_FALHA, espera=68, script=r"""
+Cmd 'Get-Date'
+Cmd 'docker update --restart=no $(docker compose ps -aq agencia-2) | Out-Null'
+""" + LOGIN_DUPLO + r"""Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":60}'' -TimeoutSec 30 } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; ($_.ErrorDetails.Message | ConvertFrom-Json).detail }'
+Cmd 'docker compose ps -a agencia-2 --format "table {{.Service}}\t{{.Status}}"'
+Cmd 'Start-Sleep -Seconds 6'
+""" + TABELA + r"""
+Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/contas/0/sacar" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"valor":1000}'' } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; ($_.ErrorDetails.Message | ConvertFrom-Json).detail }'
+Cmd 'docker update --restart=on-failure $(docker compose ps -aq agencia-2) | Out-Null; docker compose start agencia-2'
+Cmd @'
+{ESPERA2}
+'@
+Cmd 'Start-Sleep -Seconds 4'
+""".replace("{ESPERA2}", ESPERAR_AGENCIA.replace("{porta}", "4002")) + TABELA + "\nCmd 'Get-Date'\n")
+    subprocess.run(["docker", "update", "--restart=on-failure", compose("ps", "-aq", "agencia-2").strip()],
+                   capture_output=True)
+    _recriar_sem_falhas()
+    # 9.2: transacoes.py depois das transferências acima e de uma bem-sucedida.
+    capturar("transacoes-js", largura_ps="200x64+0+0", espera=16, script=r"""
+Cmd 'Get-Date'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+Cmd 'Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":25}'' | Format-List txId, resultado, coordenador'
+{TOKEN}
+""".replace("{TOKEN}", "Cmd @'\n" + CARREGAR_TOKEN + "\n'@") + TRANSACOES + "\nCmd 'Get-Date'\n")
+
+
 if __name__ == "__main__":
-    {"fase1": fase1, "fase3": fase3}[sys.argv[1]]()
+    {"fase1": fase1, "fase3": fase3, "fase4": fase4}[sys.argv[1]]()
