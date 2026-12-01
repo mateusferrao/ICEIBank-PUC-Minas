@@ -163,7 +163,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | EV12 | `api-comprovante.png` | 10.6 | 5 | [x] `evidencias/sprint4/api-comprovante.png` |
 | EV13 | `nuvem-fora-do-ar.png` | 10.6 | 5 | [x] `evidencias/sprint4/nuvem-fora-do-ar.png` |
 | EV14 | `funcionalidade-adicional.png` (outbox) | 2.1 | 6 | [x] `evidencias/sprint4/funcionalidade-adicional.png` |
-| EV15 | Vídeo real com legendas + roteiro de falas (S4-D11) | DECISOES | 7 | [ ] |
+| EV15 | Vídeo real com legendas + roteiro de falas (S4-D11) | DECISOES | 7 | [x] `evidencias/sprint4/video-sprint4.mp4` (2 min 55 s, gravação contínua com legendas; tempos em `VIDEO.md`) e `roteiro-video-sprint4.md` |
 
 ## Q - Perguntas (respostas no `RESPOSTAS.md`)
 
@@ -197,5 +197,5 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | DOC2 | `RESPOSTAS.md` com a seção Sprint 4 no topo (funcionalidade, respostas, cenários, desvios, regressão, dívidas, declaração de IA) | [x] `RESPOSTAS.md`, seção Sprint 4 no topo |
 | DOC3 | README atualizado (como subir com Docker e LocalStack) | [x] `README.md`, quadro do topo: Sprint 4 entregue, como subir, os 6 passos da nuvem local e o demo |
 | DOC4 | `evidencias/sprint4/README.md` (como cada print foi gerado, plataforma) | [x] `evidencias/sprint4/README.md`: Linux, `prints_s4.py`, a função `Entrar`, o override só de validação do LocalStack e o que cada print mostra |
-| DOC5 | `agencia/demo-sprint4.ps1` (Windows e Linux) | [ ] |
+| DOC5 | `agencia/demo-sprint4.ps1` (Windows e Linux) | [~] Executado de ponta a ponta no PowerShell 7 em Linux (saída 0, invariante fechando; é o que o vídeo mostra). Usa só cmdlets que existem no PowerShell 5.1, mas não foi executado no Windows aqui |
 | DOC6 | Roteiro do vídeo | [x] `roteiro-video-sprint4.md` (9 cenas com a fala pronta, para gravar no Windows) |
