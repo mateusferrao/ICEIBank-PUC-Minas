@@ -6,6 +6,23 @@
 > [`evidencias/sprint4/`](evidencias/sprint4/). Para subir: copie `.env.example` para
 > `.env`, defina `TOKEN_INTERNO` e rode `docker compose up --build -d`.
 >
+> **Nuvem local (Parte F, LocalStack)**, a partir da pasta do repositório, no PowerShell:
+> 1. No `.env`, tire o `#` de `LOCALSTACK_AUTH_TOKEN` (com o token da sua conta LocalStack) e de `SNS_TOPIC_ARN`.
+> 2. Empacote as duas Lambdas **antes** de subir (a pasta `serverless/build` não vem no repositório):
+>    `powershell -ExecutionPolicy Bypass -File serverless\empacotar.ps1`
+> 3. `docker compose --profile nuvem up --build -d` e espere
+>    `Invoke-RestMethod http://localhost:4566/_localstack/health` responder. Se o LocalStack não subir,
+>    veja o motivo em `docker compose logs localstack` (token ausente ou errado). Cada agência diz no
+>    log, ao subir, `nuvem: publicando ...` ou `nuvem: desligada`.
+> 4. `docker compose exec localstack sh /scripts/init.sh`. Rode de novo **a cada vez que o LocalStack
+>    subir** (ele não guarda estado) e depois de empacotar de novo. Ele pode rodar várias vezes.
+> 5. Comprovante de uma transferência:
+>    `Invoke-RestMethod http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes/<txId>`
+>    (o `txId` vem na resposta da transferência; a 1ª execução da Lambda leva alguns segundos).
+>
+> Depois de mudar o `.env`, rode o `up -d` de novo: um `restart` não relê o `.env`. Detalhes e
+> desvios do roteiro: [`docs/sprint4/DECISOES.md`](docs/sprint4/DECISOES.md), seção "Parte F".
+>
 > **Último sprint entregue: Sprint 3** (eleição de líder com Bully, heartbeat e failover, app
 > Flutter offline-first e, como funcionalidade adicional, a renúncia da líder).
 > - **Como executar** (agências, app Flutter, demonstração `agencia/demo-sprint3.ps1`),

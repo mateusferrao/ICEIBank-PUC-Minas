@@ -14,3 +14,6 @@ import tempfile  # noqa: E402
 os.environ.setdefault("TOKEN_INTERNO", "token-interno-de-teste")
 os.environ.setdefault("AGENCIA_ID", "0")  # o `app` de src/main.py é criado na importação
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="iceibank-testes-")
+# Com SNS_TOPIC_ARN no shell de quem roda os testes, cada agência de teste
+# tentaria publicar na nuvem de verdade. Os testes da Parte F injetam um SNS falso.
+os.environ.pop("SNS_TOPIC_ARN", None)

@@ -178,6 +178,42 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
 - **`.env.example`.** É citado na 10.6, mas não aparece na estrutura da 4.1.
 - **Comentário do `falhas.js`.** Fala em "testes da Parte C", mas os testes de falha são da Parte D.
 
+## Parte F (Fase 5): o que é diferente do roteiro e por quê
+
+- **`eventos_nuvem.py` em vez de `eventosNuvem.js`.** É um porte para Python (boto3), com o mesmo comportamento:
+  - só fica ativo com `SNS_TOPIC_ARN`;
+  - publica logo depois de `falhar('coordenador-apos-decidir')`, em segundo plano;
+  - tem timeout de 2 s para conectar e 2 s para ler, e nenhuma nova tentativa;
+  - registra `NUVEM_EVENTO_PUBLICADO` ou `NUVEM_PUBLICACAO_FALHOU`;
+  - a recuperação não publica.
+
+  Diferenças:
+  - a região vem de `AWS_REGION`, que o compose define, porque o boto3 sozinho só lê `AWS_DEFAULT_REGION`. O teste com o boto3 de verdade pegou isso: sem a correção, toda publicação daria `NoRegionError`;
+  - o `decididaEm` sai no mesmo formato do `toISOString()` (UTC com `Z`);
+  - ao subir, cada agência diz no log se a nuvem está ligada.
+- **`init.sh` além do script da seção 10.5.** O roteiro pede para rodá-lo de novo a cada vez que o LocalStack sobe, e foi feito para isso:
+  - **pode rodar de novo sem erro:** cada recurso só é criado se não existe, e o código das funções é atualizado (`update-function-code`) a partir dos `.zip`;
+  - confere se os `.zip` existem antes de começar;
+  - recria o API Gateway se uma execução anterior parou no meio (a API só conta como completa quando o estágio `prod` existe).
+
+  Ele também cria o que a tarefa 10.6.7 pede e o roteiro não traz pronto: a 2ª função e o API Gateway REST. A API ganha o id fixo `iceibank` pela tag `_custom_id_` do LocalStack (documentação "API Gateway", custom IDs), para a URL do comprovante não mudar a cada vez que o LocalStack sobe: `http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes/<txId>`.
+- **`consultar-comprovante`** (S4-D7, Python), sem código de exemplo no roteiro. Responde:
+  - **200** com `{txId, indice, comprovante}`: o índice do DynamoDB e o JSON completo do S3. Se o índice existe e o JSON não, devolve `comprovante: null` em vez de falhar;
+  - **404** com `erro` e uma observação: o comprovante leva alguns segundos para ser gerado, e na 1ª execução da Lambda foram cerca de 9 s;
+  - **400** para um txId fora do formato (letras, números e hífen, até 100 caracteres), sem consultar nada.
+
+  O campo de erro é `erro`, e não o `detail` das agências, porque a resposta vem da nuvem e não da API das agências.
+- **`serverless/empacotar.ps1`.** Faz o item 2 da tarefa (o mesmo `Compress-Archive`) para as **duas** funções e funciona de qualquer pasta. Foi executado aqui no PowerShell 7 em Linux; no Windows, `powershell -ExecutionPolicy Bypass -File serverless\empacotar.ps1`.
+- **`DISABLE_DEPRECATION_NOTICE: "1"` no serviço `localstack` do compose.** O `awslocal` desta versão da imagem imprime, a cada comando, um aviso de que é legado (recomenda o `lstk aws`). A variável é lida pelo próprio `awslocal` da imagem (conferido no código dele) e só desliga o aviso. Os comandos do roteiro continuam iguais.
+- **Rede das Lambdas.** A documentação do LocalStack diz que `LAMBDA_DOCKER_NETWORK` (padrão `bridge`) "precisa ser a rede do container do LocalStack". O compose do roteiro não define essa variável, e as duas funções rodaram e alcançaram o LocalStack sem ela neste ambiente. Ela não foi acrescentada: se no Windows a Lambda não alcançar o LocalStack, é o primeiro ponto a verificar.
+- **Outbox.** A decisão grava uma entrada `outbox[txId]` com o evento **só quando a nuvem está ligada** (`SNS_TOPIC_ARN`), no mesmo `salvar()` da decisão. Quando o SNS aceita o evento, a entrada sai. Quando a publicação falha, ela fica PENDENTE e conta as tentativas.
+  - Na Fase 5 (modo do roteiro, melhor esforço), nada reenvia as pendentes. O publicador que as reenvia é a funcionalidade adicional (Fase 6).
+  - Antes da revisão técnica, a entrada era gravada sempre e nunca saía, e o arquivo de estado crescia a cada decisão.
+- **Duas observações da revisão técnica, mantidas:**
+  - **Ordem das gravações da `gerar-comprovante`.** Ela grava o S3 antes do `PutCommand` condicional do DynamoDB, como no roteiro. Numa reentrega, o JSON do S3 ganha um `emitidoEm` novo e o índice fica com o da 1ª vez. O E2E mostra isso. Gravar o S3 só depois do DynamoDB manteria os dois iguais, mas afastaria a Lambda do código do roteiro.
+  - **Timeouts e DNS.** O `connect_timeout` e o `read_timeout` de 2 s limitam a conexão e a leitura (o E2E pausa o LocalStack e mede), mas não a resolução de nome. Com o container parado, o DNS do Docker responde na hora, e a falha é imediata.
+- **Commits da Parte F.** O roteiro (10.6, item 11) faz um único commit com a mensagem `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb`. Aqui a parte foi feita em vários commits pequenos (código, E2E, prints, correções das revisões). O commit que fecha a Fase 5 usa a mensagem literal do roteiro.
+
 ## Dívidas conhecidas (apontadas nas revisões e não corrigidas)
 
 São pontos que as revisões independentes acharam e que ficaram de fora de propósito, por serem raros ou só de texto. Nenhum deles cria nem perde dinheiro.
@@ -193,4 +229,6 @@ O container onde a IA valida tem um proxy TLS. Para o Docker funcionar aqui, há
 
 - Uma imagem base `python:3.11-slim` local que confia na CA do proxy.
 - Um encaminhador (`socat`) do bridge do Docker para o proxy.
-- Um arquivo override de compose em `e2e/`.
+- Overrides só de validação em `e2e/validacao/`:
+  - `Dockerfile.python-ca`, a base com a CA;
+  - `compose.nuvem.yml`, que dá ao LocalStack o proxy (`HTTPS_PROXY` para o encaminhador) e a CA, para ativar a licença.

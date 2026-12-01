@@ -18,7 +18,16 @@ FILA_ARN=arn:aws:sqs:$REGIAO:$CONTA:comprovantes
 PAPEL_ARN=arn:aws:iam::$CONTA:role/lambda-role
 API_ID=iceibank
 
-echo "Criando tópico SNS, fila SQS e a inscrição entre eles..."
+# Os .zip vêm de serverless/build (montado em /serverless). Sem eles, o erro do
+# AWS CLI ("Unable to load paramfile") não diz o que fazer.
+for zip in gerar-comprovante consultar-comprovante; do
+  if [ ! -f "/serverless/$zip.zip" ]; then
+    echo "Falta /serverless/$zip.zip: rode serverless/empacotar.ps1 e depois este script de novo." >&2
+    exit 1
+  fi
+done
+
+echo "Criando (ou conferindo) tópico SNS, fila SQS e a inscrição entre eles..."
 awslocal sns create-topic --name iceibank-transferencias-concluidas >/dev/null
 awslocal sqs create-queue --queue-name comprovantes >/dev/null
 if [ -z "$(awslocal sns list-subscriptions-by-topic --topic-arn "$TOPICO_ARN" \
@@ -30,7 +39,7 @@ if [ -z "$(awslocal sns list-subscriptions-by-topic --topic-arn "$TOPICO_ARN" \
     --attributes RawMessageDelivery=true >/dev/null
 fi
 
-echo "Criando bucket S3 e tabela DynamoDB..."
+echo "Criando (ou conferindo) bucket S3 e tabela DynamoDB..."
 awslocal s3api head-bucket --bucket iceibank-comprovantes >/dev/null 2>&1 \
   || awslocal s3 mb s3://iceibank-comprovantes
 if ! awslocal dynamodb describe-table --table-name comprovantes >/dev/null 2>&1; then
@@ -42,7 +51,7 @@ if ! awslocal dynamodb describe-table --table-name comprovantes >/dev/null 2>&1;
 fi
 awslocal dynamodb wait table-exists --table-name comprovantes
 
-echo "Criando o papel (IAM) e as funções Lambda..."
+echo "Criando (ou atualizando) o papel (IAM) e as funções Lambda..."
 awslocal iam get-role --role-name lambda-role >/dev/null 2>&1 \
   || awslocal iam create-role \
        --role-name lambda-role \
@@ -51,7 +60,11 @@ awslocal iam get-role --role-name lambda-role >/dev/null 2>&1 \
 # funcao <nome> <runtime> <handler> <zip>: cria a função ou atualiza o código dela.
 funcao() {
   if awslocal lambda get-function --function-name "$1" >/dev/null 2>&1; then
+    # Se uma execução anterior parou com a função ainda "Pending", atualizar já
+    # daria ResourceConflictException: espera ela ficar ativa antes.
+    awslocal lambda wait function-active-v2 --function-name "$1"
     awslocal lambda update-function-code --function-name "$1" --zip-file "fileb://$4" >/dev/null
+    awslocal lambda wait function-updated-v2 --function-name "$1"
   else
     awslocal lambda create-function \
       --function-name "$1" \
@@ -66,9 +79,13 @@ funcao() {
 funcao gerar-comprovante nodejs20.x index.handler /serverless/gerar-comprovante.zip
 funcao consultar-comprovante python3.12 lambda_function.handler /serverless/consultar-comprovante.zip
 
-echo "Ligando a fila à gerar-comprovante..."
-if [ "$(awslocal lambda list-event-source-mappings --function-name gerar-comprovante \
-      --event-source-arn "$FILA_ARN" --query 'length(EventSourceMappings)' --output text)" = "0" ]; then
+echo "Ligando (ou conferindo) a fila à gerar-comprovante..."
+# A contagem vai para uma variável: se o comando falhar dentro de $(...), o set -e
+# não para o script, e a ligação seria pulada em silêncio.
+LIGACOES=$(awslocal lambda list-event-source-mappings --function-name gerar-comprovante \
+  --event-source-arn "$FILA_ARN" --query 'length(EventSourceMappings)' --output text) || {
+  echo "Não consegui consultar a ligação fila -> gerar-comprovante." >&2; exit 1; }
+if [ "$LIGACOES" = "0" ]; then
   awslocal lambda create-event-source-mapping \
     --function-name gerar-comprovante \
     --event-source-arn "$FILA_ARN" \
@@ -76,8 +93,13 @@ if [ "$(awslocal lambda list-event-source-mappings --function-name gerar-comprov
     --function-response-types ReportBatchItemFailures >/dev/null
 fi
 
-echo "Criando o API Gateway (GET /comprovantes/{txId} -> consultar-comprovante)..."
-if ! awslocal apigateway get-rest-api --rest-api-id "$API_ID" >/dev/null 2>&1; then
+echo "Criando (ou conferindo) o API Gateway (GET /comprovantes/{txId} -> consultar-comprovante)..."
+# A API só está completa quando o estágio "prod" existe (é o último passo). Se uma
+# execução anterior parou no meio, a API incompleta é apagada e criada de novo.
+if ! awslocal apigateway get-stage --rest-api-id "$API_ID" --stage-name prod >/dev/null 2>&1; then
+  awslocal apigateway delete-rest-api --rest-api-id "$API_ID" >/dev/null 2>&1 || true
+  awslocal lambda remove-permission --function-name consultar-comprovante \
+    --statement-id apigateway-get >/dev/null 2>&1 || true
   awslocal apigateway create-rest-api --name iceibank-comprovantes \
     --tags "{\"_custom_id_\":\"$API_ID\"}" >/dev/null
   RAIZ=$(awslocal apigateway get-resources --rest-api-id "$API_ID" --query "items[?path=='/'].id" --output text)

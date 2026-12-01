@@ -6,7 +6,10 @@ Dado o txId de uma transferência, devolve o comprovante:
   comprovante completo do S3 (`comprovantes/<txId>.json`), gravados pela
   Lambda `gerar-comprovante`;
 - 404 se não existe comprovante para esse txId;
-- 400 se o txId não tem o formato esperado.
+- 400 se o txId não tem o formato esperado;
+- 503 se a tabela não existe (LocalStack reiniciado sem rodar o init.sh de novo);
+- 500 se o JSON do S3 está corrompido.
+Sem esses dois últimos, a exceção viraria um 502 genérico do API Gateway.
 
 O DynamoDB devolve números como Decimal, que o json padrão não serializa: a
 conversão fica em `_para_json`. No LocalStack, AWS_ENDPOINT_URL é injetado no
@@ -27,6 +30,7 @@ from botocore.exceptions import ClientError
 BUCKET = os.environ.get("BUCKET", "iceibank-comprovantes")
 TABELA = os.environ.get("TABELA", "comprovantes")
 TX_ID = re.compile(r"^[A-Za-z0-9-]{1,100}$")
+_DESSERIALIZAR = TypeDeserializer()
 
 _clientes: dict = {}
 
@@ -62,14 +66,24 @@ def handler(event, context):
     if not TX_ID.match(tx_id):
         return _resposta(400, {"erro": "txId inválido.", "txId": tx_id})
 
-    item = _dynamodb().get_item(TableName=TABELA, Key={"txId": {"S": tx_id}}).get("Item")
+    try:
+        item = _dynamodb().get_item(TableName=TABELA, Key={"txId": {"S": tx_id}}).get("Item")
+    except ClientError as erro:
+        if erro.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+            raise
+        # O LocalStack foi reiniciado e o init.sh ainda não rodou de novo.
+        return _resposta(503, {"erro": f"A tabela {TABELA} não existe: rode o localstack/init.sh.", "txId": tx_id})
     if not item:
-        return _resposta(404, {"erro": "Comprovante não encontrado.", "txId": tx_id})
-    indice = {chave: TypeDeserializer().deserialize(valor) for chave, valor in item.items()}
+        return _resposta(404, {"erro": "Comprovante não encontrado.", "txId": tx_id,
+                                "observacao": "O comprovante é gerado alguns segundos depois da transferência; "
+                                              "se ela acabou de acontecer, tente de novo."})
+    indice = {chave: _DESSERIALIZAR.deserialize(valor) for chave, valor in item.items()}
 
     try:
         objeto = _s3().get_object(Bucket=BUCKET, Key=f"comprovantes/{tx_id}.json")
         comprovante = json.loads(objeto["Body"].read())
+    except ValueError:
+        return _resposta(500, {"erro": "O comprovante gravado no S3 não é um JSON válido.", "txId": tx_id})
     except ClientError as erro:
         if erro.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
             raise

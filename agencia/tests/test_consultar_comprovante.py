@@ -57,7 +57,9 @@ def test_nao_existe_devolve_404(lambda_):
     modulo, sd, _ = lambda_
     sd.add_response("get_item", {}, {"TableName": "comprovantes", "Key": {"txId": {"S": "nada"}}})
     r = modulo.handler(_evento("nada"), None)
-    assert r["statusCode"] == 404 and json.loads(r["body"]) == {"erro": "Comprovante não encontrado.", "txId": "nada"}
+    corpo = json.loads(r["body"])
+    assert r["statusCode"] == 404 and corpo["erro"] == "Comprovante não encontrado." and corpo["txId"] == "nada"
+    assert "alguns segundos" in corpo["observacao"]
 
 
 @pytest.mark.parametrize("tx_id", ["", "a/b", "x" * 101, "../comprovantes"])
@@ -90,3 +92,20 @@ def test_outro_erro_do_s3_nao_e_escondido(lambda_):
     ss.add_client_error("get_object", service_error_code="AccessDenied", http_status_code=403)
     with pytest.raises(Exception, match="AccessDenied"):
         modulo.handler(_evento("tx-3"), None)
+
+
+def test_tabela_inexistente_devolve_503_com_o_que_fazer(lambda_):
+    modulo, sd, _ = lambda_
+    sd.add_client_error("get_item", service_error_code="ResourceNotFoundException", http_status_code=400)
+    r = modulo.handler(_evento("tx-4"), None)
+    assert r["statusCode"] == 503 and "init.sh" in json.loads(r["body"])["erro"]
+
+
+def test_json_corrompido_no_s3_devolve_500_com_corpo(lambda_):
+    modulo, sd, ss = lambda_
+    sd.add_response("get_item", {"Item": {"txId": {"S": "tx-5"}}},
+                    {"TableName": "comprovantes", "Key": {"txId": {"S": "tx-5"}}})
+    ss.add_response("get_object", {"Body": StreamingBody(io.BytesIO(b"{quebrado"), 9)},
+                    {"Bucket": "iceibank-comprovantes", "Key": "comprovantes/tx-5.json"})
+    r = modulo.handler(_evento("tx-5"), None)
+    assert r["statusCode"] == 500 and json.loads(r["body"])["txId"] == "tx-5"

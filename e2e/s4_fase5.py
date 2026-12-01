@@ -164,7 +164,8 @@ def roteiro(rel: Relatorio) -> None:
                      "--query 'Items[].{txId:txId.S,resultado:resultado.S,valor:valor.N}' --output table")
     rel.anexar("docker compose exec localstack awslocal s3 ls s3://iceibank-comprovantes/comprovantes/", listagem)
     rel.anexar("docker compose exec localstack awslocal dynamodb scan --table-name comprovantes", varredura)
-    rel.checar("os comandos literais do item 5 mostram o comprovante (s3 ls e dynamodb scan)",
+    rel.checar("os comandos do item 5 (s3 ls literal; dynamodb scan com --query/--output table só para "
+               "caber na tela) mostram o comprovante",
                f"{tx_ok}.json" in listagem and tx_ok in varredura, listagem.strip()[-160:])
 
     # --- item 6: transferência abortada -------------------------------------------
@@ -189,7 +190,7 @@ def roteiro(rel: Relatorio) -> None:
     desconhecido = str(uuid.uuid4())
     r = api(desconhecido)
     rel.checar("GET de um txId que não existe: 404 com mensagem", r.status_code == 404
-               and r.json() == {"erro": "Comprovante não encontrado.", "txId": desconhecido}, r.text)
+               and r.json()["erro"] == "Comprovante não encontrado." and r.json()["txId"] == desconhecido, r.text)
     r = api("x" * 101)
     rel.checar("GET com txId fora do formato: 400", r.status_code == 400, r.text)
     saida = pwsh(f'Invoke-RestMethod -Uri "{API}{tx_ok}" | ConvertTo-Json -Depth 4')
@@ -224,16 +225,52 @@ def roteiro(rel: Relatorio) -> None:
     time.sleep(8)
     na_fila = mensagens_na_fila()
     falhas_log = logs_lambda('"falha ao processar"')
-    rel.checar("10.2: num lote com uma mensagem inválida, a válida é gravada e só a inválida volta para a fila "
-               "(batchItemFailures)", processou_bom and na_fila >= 1,
+    rel.checar("10.2: num lote pela fila com uma mensagem inválida, a válida é gravada e só a inválida volta para "
+               "a fila", processou_bom and na_fila == 1,
                f"válida no DynamoDB: {processou_bom}; mensagens ainda na fila: {na_fila}")
-    rel.checar("o log da Lambda registra 'falha ao processar' para a mensagem inválida",
-               "falha ao processar" in falhas_log, falhas_log.strip()[:200])
+    trecho_falha = next((ln for ln in falhas_log.splitlines() if "falha ao processar" in ln), "")
+    rel.checar("o log da Lambda (CloudWatch Logs do LocalStack) registra 'falha ao processar' para a mensagem "
+               "inválida", "falha ao processar" in falhas_log, trecho_falha.strip()[:200])
+    # A prova direta: invocar a Lambda com um evento SQS de 2 registros, um ruim e
+    # um bom. A resposta tem que listar SÓ o ruim em batchItemFailures.
+    tx_direto = f"lote-{uuid.uuid4()}"
+    lote = {"Records": [{"messageId": "msg-ruim", "body": "isto nao e json"},
+                        {"messageId": "msg-boa", "body": json.dumps({**evento, "txId": tx_direto})}]}
+    compose("exec", "-T", "localstack", "awslocal", "lambda", "invoke", "--function-name", "gerar-comprovante",
+            "--cli-binary-format", "raw-in-base64-out", "--payload", json.dumps(lote), "/tmp/resposta-lote.json",
+            checar=False)
+    resposta = compose("exec", "-T", "localstack", "cat", "/tmp/resposta-lote.json", checar=False)
+    try:
+        resposta_json = json.loads(resposta)
+    except ValueError:
+        resposta_json = None
+    rel.checar("10.2: invocando a gerar-comprovante com um lote de 2 registros (1 inválido), a resposta é "
+               "{\"batchItemFailures\": [{\"itemIdentifier\": \"msg-ruim\"}]} e o registro válido é gravado",
+               resposta_json == {"batchItemFailures": [{"itemIdentifier": "msg-ruim"}]}
+               and item_dynamo(tx_direto) is not None, resposta.strip()[:200])
     aws("sqs", "purge-queue", "--queue-url", FILA)
-    aws("dynamodb", "delete-item", "--table-name", "comprovantes", "--key", json.dumps({"txId": {"S": tx_lote}}))
-    aws("s3", "rm", f"s3://iceibank-comprovantes/comprovantes/{tx_lote}.json")
+    for tx_teste in (tx_lote, tx_direto):
+        aws("dynamodb", "delete-item", "--table-name", "comprovantes", "--key", json.dumps({"txId": {"S": tx_teste}}))
+        aws("s3", "rm", f"s3://iceibank-comprovantes/comprovantes/{tx_teste}.json")
     rel.nota("A mensagem inválida não tem fila de mensagens mortas (DLQ): sem o purge, ela voltaria para a fila "
              "para sempre. O teste limpa a fila e o comprovante de teste (lote-...) no fim do item.")
+
+    # --- timeout: o LocalStack congelado (aceita a conexão e não responde) ----------------
+    nuvem("pause", "localstack")
+    ev2 = len(eventos(2))
+    inicio = time.monotonic()
+    st, corpo = transferir(0, 10)
+    duracao = time.monotonic() - inicio
+    tx_pausa = corpo.get("txId") if isinstance(corpo, dict) else None
+    falhou = esperar(lambda: "NUVEM_PUBLICACAO_FALHOU" in tipos_desde(2, ev2), 15, 0.2)
+    limite = time.monotonic() - inicio
+    detalhe = next((e["detalhes"] for e in eventos(2)[ev2:] if e["tipo"] == "NUVEM_PUBLICACAO_FALHOU"), {})
+    nuvem("unpause", "localstack")
+    rel.checar("10.3: com o LocalStack congelado (docker compose pause), a transferência responde na hora e a "
+               "publicação desiste pelo timeout de leitura (2 s), sem nova tentativa",
+               st == 200 and duracao < 1.5 and falhou and detalhe.get("txId") == tx_pausa
+               and "Timeout" in detalhe.get("erro", "") and limite < 6,
+               f"resposta em {duracao:.2f} s; falha registrada até {limite:.1f} s depois: {detalhe}")
 
     # --- item 8: a nuvem fora do caminho crítico -----------------------------------------
     nuvem("stop", "localstack")
@@ -253,14 +290,16 @@ def roteiro(rel: Relatorio) -> None:
                          if "NUVEM_" in ln)[-1500:])
     nuvem("start", "localstack")
     esperar_localstack()
-    sem_init = api(tx_ok).status_code
+    sem_init = api(tx_ok).status_code  # sem o init.sh, nem a API existe (404 do próprio LocalStack)
     codigo, _ = init_sh()
     r_fora, r_antigo = api(tx_fora), api(tx_ok)
     rel.checar("item 8: com o LocalStack de volta (e o init.sh rodado de novo), o comprovante daquela transferência "
                "NÃO existe (404): o evento se perdeu, a publicação é melhor esforço",
                codigo == 0 and r_fora.status_code == 404, f"{r_fora.status_code} {r_fora.text[:120]}")
     rel.checar("e os comprovantes de antes também sumiram: o LocalStack não guarda estado entre reinícios",
-               r_antigo.status_code == 404, f"antes do init.sh, a API respondia {sem_init}; depois, {r_antigo.status_code}")
+               r_antigo.status_code == 404 and "Comprovante não encontrado." in r_antigo.text,
+               f"antes do init.sh: {sem_init} do LocalStack (a API ainda não existia); depois: {r_antigo.status_code} "
+               "da consultar-comprovante")
 
     # --- item 10: cenários 2 e 3 da Parte D com o SNS ativo ---------------------------
     esperar_lider(2, timeout=40)
@@ -269,9 +308,12 @@ def roteiro(rel: Relatorio) -> None:
     ok_c2 = [esperar(lambda t=t: (item_dynamo(t) or {}).get("resultado") == "ABORT", 60, 2) for t in tx_c2 if t]
     rel.checar("item 10: no cenário 2 (participante caiu) a coordenadora decidiu ABORT e o publicou: os 3 "
                "comprovantes ABORT existem", len(ok_c2) == 3 and all(ok_c2), str(tx_c2))
+    publicados_c3 = [e for e in eventos(2) if e["tipo"].startswith("NUVEM_") and e["detalhes"].get("txId") in tx_c3]
     sem = [api(t).status_code for t in tx_c3 if t]
     rel.checar("no cenário 3 (coordenadora caiu antes de decidir) o aborto presumido da recuperação NÃO é "
-               "publicado: nenhum dos 3 tem comprovante (404). É o caso da Pergunta F3", sem == [404, 404, 404], str(sem))
+               "publicado: nenhum evento NUVEM_* para esses txIds no log da coordenadora, e nenhum dos 3 tem "
+               "comprovante (404). É o caso da Pergunta F3", sem == [404, 404, 404] and not publicados_c3,
+               f"API {sem}; eventos NUVEM_* desses txIds: {len(publicados_c3)}")
     invariante(rel, "fim da Fase 5", total)
     rel.nota(f"soma final {soma()} (inicial {total}); reservas {reservas()}; pendentes {em_duvida()}; "
              f"contas {conta(0)['saldo']}/{conta(1)['saldo']}")

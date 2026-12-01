@@ -175,6 +175,11 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
     # Parte F: com SNS_TOPIC_ARN, a coordenadora publica cada decisão no SNS.
     app.state.coordenador.eventos_nuvem = (opcoes_2pc["eventos_nuvem"](app.state) if "eventos_nuvem" in opcoes_2pc
                                            else criar_eventos_nuvem(app.state))
+    nuvem = app.state.coordenador.eventos_nuvem
+    # Sem esta linha, o aluno que esqueceu o SNS_TOPIC_ARN só perceberia pela
+    # falta de comprovantes.
+    print(f"[Agência {id_agencia}] nuvem: " + (f"publicando as decisões em {nuvem.topico}" if nuvem
+                                                else "desligada (SNS_TOPIC_ARN vazio)"), flush=True)
     if app.state.bully is not None:
         # Renúncia (S4-D13): recusada enquanto houver transação em votação.
         app.state.bully.votacao_aberta = app.state.coordenador.votacao_aberta

@@ -173,7 +173,7 @@ class Coordenador:
         # DECISÃO: COMMIT só se todos votaram SIM. Gravar é o ponto sem volta.
         self._decidir(coord, "COMMIT" if all(p["voto"] == "SIM" for p in coord["participantes"]) else "ABORT")
         falhar("coordenador-apos-decidir", self.id)
-        if self.eventos_nuvem is not None:
+        if self.eventos_nuvem is not None and tx_id in self.estado.duravel.outbox:
             # Parte F: notificação "melhor esforço" para o comprovante, fora do
             # caminho crítico (roda em segundo plano). Como no roteiro, só aqui:
             # a recuperação (aborto presumido) não publica.
@@ -218,9 +218,12 @@ class Coordenador:
         coord.update(decisao=decisao, estado=DECIDIDA, vetorDecisao=vetor, decididaEm=time.time())
         if presumido:
             coord["presumido"] = True
-        # Outbox: o evento do comprovante vai no MESMO salvar() da decisão.
-        estado.duravel.outbox[coord["txId"]] = {"txId": coord["txId"], "estado": "PENDENTE", "tentativas": 0,
-                                               "evento": self.evento_comprovante(coord)}
+        if self.eventos_nuvem is not None:
+            # Outbox: com a nuvem ligada, o evento do comprovante vai no MESMO
+            # salvar() da decisão. A entrada sai quando o SNS aceita o evento
+            # (eventos_nuvem.py); sem a nuvem, nada é guardado.
+            estado.duravel.outbox[coord["txId"]] = {"txId": coord["txId"], "estado": "PENDENTE", "tentativas": 0,
+                                                   "evento": self.evento_comprovante(coord)}
         estado.duravel.salvar()
         tipo = "2PC_ABORTO_PRESUMIDO" if presumido else f"2PC_DECISAO_{decisao}"
         estado.registro.registrar(tipo, vetor, {"txId": coord["txId"], "idOrigem": coord["idOrigem"],
@@ -231,8 +234,10 @@ class Coordenador:
         """O que vai para a nuvem (seção 10.3), com o valor em reais."""
         return {"txId": coord["txId"], "resultado": coord["decisao"], "idOrigem": coord["idOrigem"],
                 "idDestino": coord["idDestino"], "valor": coord["valor"], "coordenador": self.id,
-                # Mesmo formato do new Date().toISOString() do roteiro (UTC com "Z").
-                "decididaEm": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+                # O instante gravado com a decisão, no formato do new Date().toISOString()
+                # do roteiro (UTC com "Z").
+                "decididaEm": datetime.fromtimestamp(coord["decididaEm"], timezone.utc)
+                .isoformat(timespec="milliseconds").replace("+00:00", "Z")}
 
     def _receber_vetor(self, vetor) -> None:
         """Só junta ao relógio um vetor bem formado (3 inteiros >= 0)."""

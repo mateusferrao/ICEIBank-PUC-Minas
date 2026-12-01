@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 from typing import Callable
 
 
@@ -42,30 +43,46 @@ class EventosNuvem:
         self.topico = topico
         self._criar_cliente = criar_cliente or _cliente_sns
         self._cliente = None
+        self._trava = threading.Lock()
         self._tarefas: set[asyncio.Task] = set()
 
-    @property
-    def cliente(self):
-        if self._cliente is None:
-            self._cliente = self._criar_cliente()
-        return self._cliente
+    def _enviar(self, mensagem: str) -> None:
+        """Roda numa thread: cria o cliente na 1ª vez (o import do boto3 e a criação
+        do cliente levam centenas de ms e não podem travar o event loop) e publica."""
+        with self._trava:
+            if self._cliente is None:
+                self._cliente = self._criar_cliente()
+            cliente = self._cliente
+        cliente.publish(TopicArn=self.topico, Message=mensagem)
 
     def publicar_decisao(self, evento: dict) -> None:
         """Agenda a publicação e volta na hora (não bloqueia o 2PC)."""
         tarefa = asyncio.get_running_loop().create_task(self._publicar(evento))
         self._tarefas.add(tarefa)  # guarda a referência até terminar
-        tarefa.add_done_callback(self._tarefas.discard)
+        tarefa.add_done_callback(self._fim_da_tarefa)
+
+    def _fim_da_tarefa(self, tarefa: asyncio.Task) -> None:
+        self._tarefas.discard(tarefa)
+        if not tarefa.cancelled() and tarefa.exception() is not None:
+            # Uma falha ao REGISTRAR o resultado (por exemplo, disco) não pode sumir.
+            print(f"[eventos_nuvem] erro ao registrar a publicação: {type(tarefa.exception()).__name__}", flush=True)
 
     async def _publicar(self, evento: dict) -> bool:
         estado = self.estado
         try:
-            # O boto3 é síncrono: roda numa thread para não travar o event loop.
-            await asyncio.to_thread(self.cliente.publish, TopicArn=self.topico,
-                                    Message=json.dumps(evento, ensure_ascii=False))
+            # O boto3 é síncrono: tudo roda numa thread para não travar o event loop.
+            await asyncio.to_thread(self._enviar, json.dumps(evento, ensure_ascii=False))
         except Exception as erro:  # noqa: BLE001 - qualquer falha da nuvem só vira log
+            entrada = estado.duravel.outbox.get(evento["txId"])
+            if entrada is not None:
+                entrada["tentativas"] = entrada.get("tentativas", 0) + 1
+                estado.duravel.salvar()  # a entrada fica PENDENTE (ver o outbox, funcionalidade adicional)
             estado.registro.registrar("NUVEM_PUBLICACAO_FALHOU", estado.relogio.evento_local(),
                                       {"txId": evento["txId"], "erro": type(erro).__name__})
             return False
+        # Publicado: a entrada do outbox não é mais necessária.
+        if estado.duravel.outbox.pop(evento["txId"], None) is not None:
+            estado.duravel.salvar()
         estado.registro.registrar("NUVEM_EVENTO_PUBLICADO", estado.relogio.evento_local(),
                                   {"txId": evento["txId"], "resultado": evento["resultado"]})
         return True

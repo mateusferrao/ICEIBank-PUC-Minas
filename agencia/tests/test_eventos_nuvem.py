@@ -140,6 +140,9 @@ def test_boto3_de_verdade_com_endpoint_fora_do_ar_falha_rapido(monkeypatch):
             def evento_local():
                 return [0, 0, 1]
 
+        class duravel:  # noqa: N801
+            outbox: dict = {}
+
     eventos = EventosNuvem(Estado, TOPICO)
 
     async def publicar():
@@ -151,3 +154,66 @@ def test_boto3_de_verdade_com_endpoint_fora_do_ar_falha_rapido(monkeypatch):
     assert ok is False and duracao < 5, duracao
     assert Estado.registro.eventos[-1][0] == "NUVEM_PUBLICACAO_FALHOU"
     assert Estado.registro.eventos[-1][1]["erro"] == "EndpointConnectionError"
+
+
+def test_criar_o_cliente_do_boto3_nao_trava_o_event_loop():
+    """Revisão técnica (Fase 5): o import do boto3 e a criação do cliente levam
+    centenas de ms; isso roda na thread, não no event loop, então nem a 1ª
+    transferência espera por eles."""
+    sns = SnsFalso()
+
+    def cliente_lento():
+        time.sleep(1.0)
+        return sns
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc={
+            "eventos_nuvem": lambda estado: EventosNuvem(estado, TOPICO, criar_cliente=cliente_lento)})
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        inicio = time.monotonic()
+        r = await transferir(rede, 0, 0, 1, 30)
+        r2 = await transferir(rede, 0, 0, 1, 5)  # a 2ª também não espera o cliente ficar pronto
+        assert r.status_code == r2.status_code == 200 and time.monotonic() - inicio < 0.9
+        await rede.apps[2].state.coordenador.eventos_nuvem.aguardar()
+        assert len(sns.publicados) == 2
+    rodar(cenario)
+
+
+def test_outbox_so_com_a_nuvem_ligada_e_a_entrada_sai_quando_o_sns_aceita():
+    from botocore.exceptions import EndpointConnectionError
+    sns_ok, sns_fora = SnsFalso(), SnsFalso(erro=EndpointConnectionError(endpoint_url="http://localstack:4566"))
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns_ok))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        coord = rede.apps[2].state.coordenador
+        ok = await transferir(rede, 0, 0, 1, 10)
+        await coord.eventos_nuvem.aguardar()
+        assert ok.json()["txId"] not in rede.apps[2].state.duravel.outbox  # publicado: a entrada saiu
+        coord.eventos_nuvem = EventosNuvem(rede.apps[2].state, TOPICO, criar_cliente=lambda: sns_fora)
+        falhou = await transferir(rede, 0, 0, 1, 10)
+        await coord.eventos_nuvem.aguardar()
+        entrada = rede.apps[2].state.duravel.outbox[falhou.json()["txId"]]
+        assert entrada["estado"] == "PENDENTE" and entrada["tentativas"] == 1  # fica para o outbox (Fase 6)
+        coord.eventos_nuvem = None  # nuvem desligada: a decisão não guarda evento nenhum
+        sem = await transferir(rede, 0, 0, 1, 10)
+        assert sem.status_code == 200 and sem.json()["txId"] not in rede.apps[2].state.duravel.outbox
+    rodar(cenario)
+
+
+def test_decidida_em_do_evento_e_o_instante_gravado_com_a_decisao():
+    sns = SnsFalso()
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        r = await transferir(rede, 0, 0, 1, 10)
+        await rede.apps[2].state.coordenador.eventos_nuvem.aguardar()
+        from datetime import datetime, timezone
+        gravado = rede.apps[2].state.duravel.coordenacoes[r.json()["txId"]]["decididaEm"]
+        esperado = datetime.fromtimestamp(gravado, timezone.utc).isoformat(timespec="milliseconds")
+        assert sns.publicados[0]["evento"]["decididaEm"] == esperado.replace("+00:00", "Z")
+    rodar(cenario)
