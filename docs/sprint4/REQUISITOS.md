@@ -98,22 +98,22 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| D1 | Cenário 1: participante fora na fase 1 → ABORT por timeout, reserva liberada | 8.1 | 4 | [ ] |
-| D2 | Cenário 2: `participante-apos-votar` → ABORT; participante resolve por consulta | 8.2 | 4 | [ ] |
-| D3 | Cenário 3: `coordenador-antes-de-decidir` → aborto presumido; reservas liberadas | 8.3 | 4 | [ ] |
-| D4 | Cenário 4: `coordenador-apos-decidir` → COMMIT entregue após reinício; cliente viu erro | 8.4 | 4 | [ ] |
-| D5 | Cenário 5: bloqueio com coordenador parado (`docker update --restart=no` antes da falha); reserva presa; saque do reservado → 422; termina ao religar | 8.5 | 4 | [ ] |
-| D6 | Invariante em todo cenário: soma dos saldos constante e nenhuma reserva presa até 30 s depois que todas as agências voltam | 8 | 4 | [ ] |
-| D7 | Registro no `RESPOSTAS.md` por cenário: feito, esperado, observado (log), invariante | 8.6 | 4 | [ ] |
-| D8 | Divergências do roteiro investigadas e documentadas | 8.6 | 4 | [ ] |
-| D9 | `participante-antes-de-aplicar` também exercitado (ponto da tabela da seção 8) | 8 | 4 | [ ] |
+| D1 | Cenário 1: participante fora na fase 1 → ABORT por timeout, reserva liberada | 8.1 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` verificações 3-8 (3×) e log anexo (`VOTO_TIMEOUT`, lápide na 1 ao voltar) |
+| D2 | Cenário 2: `participante-apos-votar` → ABORT; participante resolve por consulta | 8.2 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 9-17 (3×), log anexo; `falha-participante.png`. Desvio documentado: resolvido pela reentrega (a consulta aparece no 4b e no 5), DECISOES "Cenários 8.2 e 8.3" |
+| D3 | Cenário 3: `coordenador-antes-de-decidir` → aborto presumido; reservas liberadas | 8.3 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 18-23 (3×), log anexo; `falha-coordenador.png`; cliente recebe 422 `ABORTO_PRESUMIDO` |
+| D4 | Cenário 4: `coordenador-apos-decidir` → COMMIT entregue após reinício; cliente viu erro | 8.4 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 24-29 (3×, cliente recebeu 200 porque a 2 voltou em ~1 s) e 30-34 (4b: 503 `RESULTADO_INCERTO`, repetição 409 sem mover nada, depois 200 uma vez) |
+| D5 | Cenário 5: bloqueio com coordenador parado (`docker update --restart=no` antes da falha); reserva presa; saque do reservado → 422; termina ao religar | 8.5 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 37-43, log anexo; `bloqueio.png` |
+| D6 | Invariante em todo cenário: soma dos saldos constante e nenhuma reserva presa até 30 s depois que todas as agências voltam | 8 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md`: depois de cada repetição (até 40 s), soma 2000, nenhuma reserva, nenhuma participação PREPARADO e nenhuma coordenação sem confirmar |
+| D7 | Registro no `RESPOSTAS.md` por cenário: feito, esperado, observado (log), invariante | 8.6 | 4 | [~] rascunho completo em `docs/sprint4/RASCUNHO-RESPOSTAS.md` (Parte D); vai para o `RESPOSTAS.md` na Fase 7 |
+| D8 | Divergências do roteiro investigadas e documentadas | 8.6 | 4 | [x] DECISOES, "Observações sobre o próprio roteiro" (8.2/8.3 caminho da decisão, 8.3/8.4 o que o cliente vê, 8.5 `--restart=no`); RASCUNHO Parte D |
+| D9 | `participante-antes-de-aplicar` também exercitado (ponto da tabela da seção 8) | 8 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 35-36 e log anexo |
 
 ## E - Observabilidade (seção 9)
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| E1 | Script `agencia/transacoes.py` (equivalente ao `transacoes.js`): coordenações e participações por agência; "fora do ar"; resposta não-200 | 9.1 | 4 | [ ] |
-| E2 | Rodado após transferência OK e durante o bloqueio (9.2) | 9.2 | 4 | [ ] |
+| E1 | Script `agencia/transacoes.py` (equivalente ao `transacoes.js`): coordenações e participações por agência; "fora do ar"; resposta não-200 | 9.1 | 4 | [x] `agencia/transacoes.py` (votos legíveis, registros repassados, lápides; não-200 e não-JSON tratados; token nunca impresso) |
+| E2 | Rodado após transferência OK e durante o bloqueio (9.2) | 9.2 | 4 | [x] `transacoes-js.png` (os dois momentos); `docs/sprint4/e2e/fase4-falhas.md` 2 e 40 |
 
 ## F - Nuvem local (seção 10)
 
@@ -154,10 +154,10 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | EV3 | `token-interno-401.png` | 5.9 | 1 | [x] `evidencias/sprint4/token-interno-401.png` |
 | EV4 | `2pc-commit.png` (com logs das duas fases) | 7.3 | 3 | [x] `evidencias/sprint4/2pc-commit.png` |
 | EV5 | `2pc-abort.png` (saldos antes e depois iguais: "sem nenhum efeito residual") | 7.3 | 3 | [x] `evidencias/sprint4/2pc-abort.png` (saldos antes e depois iguais) |
-| EV6 | `falha-participante.png` | 8.2 | 4 | [ ] |
-| EV7 | `falha-coordenador.png` | 8.3 | 4 | [ ] |
-| EV8 | `bloqueio.png` | 8.5 | 4 | [ ] |
-| EV9 | `transacoes-js.png` (saída do `transacoes.py`) | 9.2 | 4 | [ ] |
+| EV6 | `falha-participante.png` | 8.2 | 4 | [x] `evidencias/sprint4/falha-participante.png` |
+| EV7 | `falha-coordenador.png` | 8.3 | 4 | [x] `evidencias/sprint4/falha-coordenador.png` |
+| EV8 | `bloqueio.png` | 8.5 | 4 | [x] `evidencias/sprint4/bloqueio.png` |
+| EV9 | `transacoes-js.png` (saída do `transacoes.py`) | 9.2 | 4 | [x] `evidencias/sprint4/transacoes-js.png` (durante o bloqueio e depois de um COMMIT) |
 | EV10 | `localstack-saude.png` | 10.6 | 5 | [ ] |
 | EV11 | `comprovante-s3-dynamo.png` | 10.6 | 5 | [ ] |
 | EV12 | `api-comprovante.png` | 10.6 | 5 | [ ] |
@@ -170,11 +170,11 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | ID | Pergunta | Seção | Rascunho na fase | Status |
 |---|---|---|---|---|
 | Q-A1..A4 | Temporário+rename; volume removido; relógio não persistido; limites do token | 5.10 | 1 | [ ] |
-| Q-B1..B4 | Gravar antes do SIM; idempotência; não abortar sozinho; reserva | 6.6 | 2 | [ ] |
-| Q-C1..C4 | Decisão antes de comunicar; aborto presumido; coordenador = participante; 2PC × Sprint 2 | 7.4 | 3 | [ ] |
-| Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [ ] |
-| Q-E0 | Tarefa 9.2: o que cada agência mostra, quem é o coordenador, que estados aparecem (depois de uma transferência e no bloqueio) | 9.2 | 4 | [ ] |
-| Q-E1..E2 | Limpeza do estado; vetor × horário de parede | 9.3 | 4 | [ ] |
+| Q-B1..B4 | Gravar antes do SIM; idempotência; não abortar sozinho; reserva | 6.6 | 2 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte B) |
+| Q-C1..C4 | Decisão antes de comunicar; aborto presumido; coordenador = participante; 2PC × Sprint 2 | 7.4 | 3 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte C) |
+| Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte D) |
+| Q-E0 | Tarefa 9.2: o que cada agência mostra, quem é o coordenador, que estados aparecem (depois de uma transferência e no bloqueio) | 9.2 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte E) |
+| Q-E1..E2 | Limpeza do estado; vetor × horário de parede | 9.3 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte E) |
 | Q-F1..F5 | Idempotência da Lambda; `batchItemFailures`; outbox; containers × serverless; emulador × AWS real | 10.7 | 5 | [ ] |
 
 ## CM - Commits pedidos pelo roteiro
@@ -184,8 +184,8 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | CM1 | `feat(sprint4): persistencia atomica, containers e rotas internas protegidas` | Parte A | 5.9 | [x] |
 | CM2 | `feat(2pc): participante com reserva de fundos, idempotencia e resolucao de duvida` | Parte B | 6.5 | [x] |
 | CM3 | `feat(2pc): coordenador com decisao duravel, reentrega e aborto presumido` | Parte C | 7.3 | [x] |
-| CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [ ] |
-| CM5 | `feat(observabilidade): script de estado das transacoes 2pc` | Parte E | 9.2 | [ ] |
+| CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [x] |
+| CM5 | `feat(observabilidade): script de estado das transacoes 2pc` | Parte E | 9.2 | [x] 1828850 |
 | CM6 | `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb` | Parte F | 10.6 | [ ] |
 | CM7 | commit próprio da funcionalidade adicional (outbox) | 2.1 | 2.1 | [ ] |
 

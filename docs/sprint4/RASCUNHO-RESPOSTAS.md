@@ -147,80 +147,115 @@ O RabbitMQ dava desacoplamento e tolerância a um destino fora do ar, com consis
 
 ## Parte D - seções 8.6 e 8.7
 
-Execução real: `e2e/s4_fase4.py`, as 3 agências em `docker compose` no container Linux de validação (`docs/sprint4/e2e/fase4-falhas.md`, 43/43). Cada cenário rodou **3 vezes**, com o invariante conferido depois de cada repetição: a soma dos saldos continuou 2000,00 e nenhuma conta ficou com `reservado > 0` até 40 s depois de todas as agências voltarem. Os trechos de log vêm dos prints `falha-participante.png`, `falha-coordenador.png` e `bloqueio.png` (saída de `docker compose logs -f`).
+Execução real: `e2e/s4_fase4.py`, com as 3 agências em `docker compose` no container Linux de validação. O relatório `docs/sprint4/e2e/fase4-falhas.md` (43/43, em 30/11/2026, de 22:58 a 23:01, horário de Brasília) traz, para a 1ª repetição de cada cenário, o **trecho real de `docker compose logs`**: as linhas do txId, as quedas injetadas e os reinícios, em ordem de tempo. Os trechos abaixo vêm de lá, sem as linhas `PREPARAR_ENVIADO`/`DECISAO_ENVIADA` e sem campos repetidos. Os prints `falha-participante.png`, `falha-coordenador.png` e `bloqueio.png` são outra execução, com outros txIds e vetores.
+
+Cada cenário rodou **3 vezes**. O invariante foi conferido depois de cada repetição, com até 40 s de espera depois de todas as agências voltarem:
+- a soma dos saldos continua 2000,00;
+- nenhuma conta tem `reservado > 0`;
+- nenhuma transação ficou em dúvida (participação PREPARADO) ou sem confirmar (coordenação que não chegou a CONCLUIDA).
 
 ### Registro por cenário (8.6)
 
 **Cenário 1: participante fora do ar na fase 1**
-- **Feito:** `docker compose stop agencia-1`, transferência 0 → 1 de 50, `docker compose start agencia-1`.
-- **Esperado:** ABORT por timeout e reserva liberada.
-- **Observado:** 422 `ABORT`, motivo "A agência 1 não respondeu a tempo." (`NAO_RESPONDEU`), `pendentesDeConfirmacao: [1]`. A coordenadora mantém o ABORT pendente para a 1 e o entrega quando ela volta. A conta 0 não teve reserva presa em nenhum momento: o débito vota SIM, reserva e é liberado pelo ABORT.
+- **O que fiz:** `docker compose stop agencia-1`, transferência 0 → 1 de 50 com entrada pela agência 0, e depois `docker compose start agencia-1`.
+- **O que eu esperava:** ABORT por timeout, com a reserva liberada.
+- **Observado:** 422 `ABORT`, motivo "A agência 1 não respondeu a tempo." (`NAO_RESPONDEU`), `pendentesDeConfirmacao: [1]`.
+  ```
+  agencia-2-1 | [Vetor [6, 8, 19]] 2PC_VOTO_TIMEOUT {'txId': 'b231e0ba…', 'agencia': 1}
+  agencia-0-1 | [Vetor [8, 8, 17]] 2PC_VOTO_SIM {... 'valor': 50.0}
+  agencia-2-1 | [Vetor [8, 8, 21]] 2PC_DECISAO_ABORT {...}
+  agencia-0-1 | [Vetor [10, 8, 22]] 2PC_ABORT_APLICADO {... 'novoSaldo': 990.0, 'reservado': 0.0}
+  agencia-1-1 | INFO:     Application startup complete.
+  agencia-1-1 | [Vetor [10, 13, 30]] 2PC_LAPIDE_ABORT {'txId': 'b231e0ba…', 'coordenador': 2}
+  agencia-2-1 | [Vetor [10, 13, 32]] 2PC_CONCLUIDA {... 'decisao': 'ABORT'}
+  ```
+  A agência 0 reservou os 50 ao votar SIM e os liberou com o ABORT. Quando a 1 voltou, recebeu o ABORT pendente sem nunca ter votado e gravou uma **lápide** (se um "preparar" atrasado chegasse, ela votaria NAO). Só então a coordenação ficou CONCLUIDA.
 - **Invariante:** respeitado nas 3 repetições.
 
 **Cenário 2: `participante-apos-votar` na agência 0**
-- **Feito:** `FALHA_2PC_0=participante-apos-votar`, transferência 0 → 1 de 70 com entrada pela agência 1.
-- **Esperado:** o coordenador conta o voto como NAO e decide ABORT; a 0 volta em dúvida e descobre o ABORT.
-- **Observado:**
+- **O que fiz:** `FALHA_2PC_0=participante-apos-votar`, transferência 0 → 1 de 70 com entrada pela agência 1.
+- **O que eu esperava:** o coordenador conta o voto como NAO e decide ABORT; a 0 volta com a promessa gravada e descobre o ABORT.
+- **Observado:** o cliente recebeu 422 "A agência 0 não respondeu a tempo.", e o Docker reiniciou a 0 (`restart: on-failure`, `RestartCount` 0 → 1).
   ```
-  agencia-0-1 | [Vetor [11, 9, 18]] 2PC_VOTO_SIM {... 'tipo': 'DEBITO', 'idConta': 0, 'valor': 70.0, 'coordenador': 2}
+  agencia-0-1 | [Vetor [27, 26, 75]] 2PC_VOTO_SIM {'txId': '416faecb…', 'tipo': 'DEBITO', ... 'valor': 70.0}
   agencia-0-1 | [FALHA INJETADA] participante-apos-votar: derrubando a agência 0 agora
-  agencia-2-1 | [Vetor [7, 13, 21]] 2PC_VOTO_TIMEOUT {...}
-  agencia-2-1 | [Vetor [7, 13, 22]] 2PC_DECISAO_ABORT {...}
-  agencia-0-1 | INFO: Application startup complete.
-  agencia-0-1 | [Vetor [17, 18, 35]] 2PC_ABORT_APLICADO {... 'novoSaldo': 1000.0, 'reservado': 0.0}
+  agencia-2-1 | [Vetor [23, 30, 78]] 2PC_VOTO_TIMEOUT {... 'agencia': 0}
+  agencia-2-1 | [Vetor [23, 30, 79]] 2PC_DECISAO_ABORT {...}
+  agencia-1-1 | [Vetor [23, 32, 81]] 2PC_ABORT_APLICADO {... 'novoSaldo': 1010.0}
+  agencia-0-1 | INFO:     Application startup complete.
+  agencia-0-1 | [Vetor [29, 32, 83]] 2PC_ABORT_APLICADO {... 'novoSaldo': 990.0, 'reservado': 0.0}
+  agencia-2-1 | [Vetor [29, 32, 85]] 2PC_CONCLUIDA {... 'decisao': 'ABORT'}
   ```
-  O cliente recebeu 422 "A agência 0 não respondeu a tempo.", e o Docker reiniciou a 0 (`restart: on-failure`, 1 reinício).
-- **Divergência:** a 0 soube do ABORT pela **reentrega da coordenadora** (`2PC_ABORT_APLICADO`), e não por `2PC_RESOLVIDA_POR_CONSULTA` como o roteiro diz. Foi assim nas 3 repetições. O motivo é que a coordenadora reentrega a cada 3 s, enquanto o participante só consulta uma transação depois de 6 s de dúvida (idade mínima, para não brigar com a votação em curso). Quem chega primeiro é a reentrega. As duas vias levam à mesma decisão. A via da consulta aparece no cenário 5 (`2PC_RESOLVIDA_POR_CONSULTA` nas agências 0 e 1, `bloqueio.png`) e nos testes `test_participante.py`.
+- **Divergência do roteiro:** a 0 recebeu o ABORT pela **reentrega da coordenadora** logo depois de voltar, e não por `2PC_RESOLVIDA_POR_CONSULTA`. Foi assim nas 3 repetições. O motivo: o participante só consulta depois de 6 s em dúvida, e a reentrega (a cada 3 s) chega antes. O caminho da consulta aparece nos cenários 4b e 5 (ver DECISOES, "Cenários 8.2 e 8.3").
 - **Invariante:** respeitado nas 3 repetições.
 
 **Cenário 3: `coordenador-antes-de-decidir` na líder 2**
-- **Feito:** `FALHA_2PC_2=coordenador-antes-de-decidir`, transferência 0 → 1 de 40.
-- **Esperado:** os participantes votam SIM e ficam com o dinheiro reservado; a líder reinicia, `recuperar()` registra `2PC_ABORTO_PRESUMIDO`, e as reservas são liberadas.
+- **O que fiz:** `FALHA_2PC_2=coordenador-antes-de-decidir`, transferência 0 → 1 de 40 com entrada pela agência 0.
+- **O que eu esperava:** os participantes votam SIM e ficam com a reserva; a líder reinicia, `recuperar()` registra `2PC_ABORTO_PRESUMIDO`, e as reservas são liberadas.
 - **Observado:**
   ```
-  agencia-0-1 | [Vetor [28, 30, 50]] 2PC_VOTO_SIM {...}
-  agencia-1-1 | [Vetor [24, 33, 51]] 2PC_VOTO_SIM {...}
+  agencia-0-1 | [Vetor [66, 73, 170]] 2PC_VOTO_SIM {'txId': '3d276892…', 'tipo': 'DEBITO', ... 'valor': 40.0}
+  agencia-1-1 | [Vetor [61, 78, 171]] 2PC_VOTO_SIM {... 'tipo': 'CREDITO' ...}
   agencia-2-1 | [FALHA INJETADA] coordenador-antes-de-decidir: derrubando a agência 2 agora
-  agencia-2-1 | [Vetor [19, 23, 52]] 2PC_ABORTO_PRESUMIDO {... 'decisao': 'ABORT'}
-  agencia-2-1 | INFO: Application startup complete.
-  agencia-0-1 | [Vetor [33, 38, 51]] 2PC_ABORT_APLICADO {... 'novoSaldo': 1000.0, 'reservado': 0.0}
-  agencia-1-1 | [Vetor [31, 41, 57]] 2PC_ABORT_APLICADO {...}
+  agencia-2-1 | [Vetor [61, 73, 172]] 2PC_ABORTO_PRESUMIDO {... 'decisao': 'ABORT'}
+  agencia-2-1 | INFO:     Application startup complete.
+  agencia-0-1 | [Vetor [68, 73, 172]] 2PC_ABORT_APLICADO {... 'novoSaldo': 990.0, 'reservado': 0.0}
+  agencia-1-1 | [Vetor [61, 81, 177]] 2PC_ABORT_APLICADO {...}
+  agencia-2-1 | [Vetor [68, 81, 180]] 2PC_CONCLUIDA {... 'decisao': 'ABORT'}
   ```
-- **Divergência no que o cliente vê:** com `restart: on-failure`, a 2 voltou em cerca de 1 s, dentro da espera da agência de entrada, que pergunta `/2pc/status` antes de desistir. Por isso o cliente recebeu um resultado certo e não um erro: 422 "A coordenadora caiu antes de decidir; ao voltar, abortou a transação (aborto presumido). Nenhum valor foi movido." (código `ABORTO_PRESUMIDO`).
+  O `ABORTO_PRESUMIDO` aparece antes do "startup complete" porque `recuperar()` roda no lifespan, antes de a agência aceitar requisições.
+- **Divergências do roteiro:**
+  - **O que o cliente vê.** A 2 voltou em cerca de 1 s, dentro da espera da agência de entrada (que pergunta `/2pc/status` antes de desistir). Por isso o cliente recebeu um resultado certo, e não um erro: 422 "Transferência não realizada: A coordenadora caiu antes de decidir; ao voltar, abortou a transação (aborto presumido). Nenhum valor foi movido." (código `ABORTO_PRESUMIDO`).
+  - **Quem liberou a reserva.** A 0, como agência de entrada, aplicou o ABORT que soube pelo status (regra T7). A 1 recebeu pela reentrega. A reserva já estava liberada quando o cliente recebeu a resposta.
 - **Invariante:** respeitado nas 3 repetições.
 
 **Cenário 4: `coordenador-apos-decidir` na líder 2**
-- **Feito:** `FALHA_2PC_2=coordenador-apos-decidir`, transferência 0 → 1 de 30 com `Idempotency-Key`.
-- **Esperado:** a decisão COMMIT já estava gravada; ao reiniciar, o coordenador a entrega e a transferência se completa, mesmo com o cliente tendo recebido erro.
-- **Observado:** a transferência se completou nas 3 repetições (conta 1: 1010 → 1040 → 1070 → 1100). Repetir com a mesma chave devolveu 200 COMMIT sem transferir de novo.
-- **Divergência no que o cliente vê:** pelo mesmo motivo do cenário 3, a 2 voltou dentro da espera da agência de entrada. A consulta de status já encontrou o COMMIT gravado, e o cliente recebeu **200** (`consultadoNaCoordenadora: true`), não 503.
-- **Cenário 4b, para reproduzir o erro do roteiro:** a mesma queda, com a 2 mantida fora (`docker update --restart=no`).
-  - O cliente recebeu **503** `RESULTADO_INCERTO`: "A coordenadora não respondeu a tempo e a transferência pode ter sido concluída. Tente a mesma transferência de novo para saber o resultado: o reenvio não transfere duas vezes."
-  - Com a 2 fora e a 1 eleita líder, repetir a mesma chave deu **409** `EM_ANDAMENTO` ("Esta transferência está sendo coordenada por outra agência.", `coordenadorDaTransacao: 2`). Não houve segunda transferência: a conta 1 continuou em 1100 e a conta 0 com 15 reservados.
-  - Com a 2 de volta, ela entregou o COMMIT gravado (conta 1: 1100 → 1115). Repetir a chave deu 200 COMMIT, uma única vez.
+- **O que fiz:** `FALHA_2PC_2=coordenador-apos-decidir`, transferência 0 → 1 de 30 com `Idempotency-Key`, e depois a mesma requisição de novo.
+- **O que eu esperava:** a decisão COMMIT já estava gravada; ao reiniciar, o coordenador a entrega e a transferência se completa, mesmo com o cliente tendo recebido erro.
+- **Observado:**
+  ```
+  agencia-2-1 | [Vetor [91, 104, 228]] 2PC_DECISAO_COMMIT {'txId': '7aa52ac3…', 'valor': 30.0}
+  agencia-2-1 | [FALHA INJETADA] coordenador-apos-decidir: derrubando a agência 2 agora
+  agencia-2-1 | INFO:     Application startup complete.
+  agencia-0-1 | [Vetor [97, 109, 228]] 2PC_COMMIT_APLICADO {... 'novoSaldo': 960.0}
+  agencia-1-1 | [Vetor [94, 112, 233]] 2PC_COMMIT_APLICADO {... 'novoSaldo': 1040.0}
+  agencia-2-1 | [Vetor [97, 112, 236]] 2PC_CONCLUIDA {... 'decisao': 'COMMIT'}
+  ```
+  Não houve `2PC_ABORTO_PRESUMIDO`: a decisão estava no disco. A transferência se completou nas 3 repetições (conta 1: 1010 → 1040 → 1070 → 1100), e repetir com a mesma chave devolveu 200 COMMIT sem transferir de novo.
+- **Divergência do roteiro:** pelo mesmo motivo do cenário 3, o cliente recebeu **200** (`consultadoNaCoordenadora: true`), não o erro 503.
+- **Cenário 4b, que reproduz o erro do roteiro:** a mesma queda, mas com a 2 mantida fora (`docker update --restart=no`).
+  - O cliente recebeu **503** `RESULTADO_INCERTO`: "A coordenadora (agência 2) não respondeu a tempo e a transferência pode ter sido concluída. Repita a transferência com a mesma Idempotency-Key para saber o resultado: o reenvio com a mesma chave não transfere duas vezes."
+  - Com a 2 fora e a 1 eleita líder, repetir a chave deu **409** `EM_ANDAMENTO`: "Esta transferência é coordenada pela agência 2, que a iniciou; só ela sabe o resultado…". Os participantes recusaram a nova líder (`VOTO_NAO ... VINCULADA_A_OUTRO_COORDENADOR`), a 1 registrou `2PC_DELEGADA_A_OUTRA_COORDENADORA`, e nenhum saldo ou reserva mudou: conta 1 em 1100, conta 0 com 15 reservados.
+  - Com a 2 de volta, as duas agências souberam do COMMIT **por consulta**: `2PC_COMMIT_APLICADO` e logo depois `2PC_RESOLVIDA_POR_CONSULTA`, primeiro na 1 e depois na 0. A conta 1 foi a 1115, e a repetição da chave deu 200 COMMIT, uma única vez.
 - **Invariante:** respeitado nas 3 repetições e no 4b.
 
-**Ponto `participante-antes-de-aplicar` (agência 1)**
-- **Observado:** o cliente recebeu 200 COMMIT com `pendentesDeConfirmacao: [1]`. A 1 caiu com o COMMIT em mãos, foi reiniciada pelo Docker, e a reentrega aplicou o crédito uma vez (1100 → 1120).
+**Ponto `participante-antes-de-aplicar` na agência 1**
+- **Observado:**
+  - O cliente recebeu 200 COMMIT com `pendentesDeConfirmacao: [1]`.
+  - A 1 caiu com o COMMIT em mãos (`[FALHA INJETADA] participante-antes-de-aplicar`) e foi reiniciada.
+  - Ao voltar, aplicou o crédito uma vez (`2PC_COMMIT_APLICADO ... 'novoSaldo': 1135.0`, conta 1: 1115 → 1135).
 - **Invariante:** respeitado.
 
 **Cenário 5: o bloqueio**
-- **Feito:** a mesma queda do cenário 3, com `docker update --restart=no` aplicado antes no container da líder, para ela não voltar (ver DECISOES, "Observações sobre o próprio roteiro"). Depois, saque de 1000 da conta 0; por fim, `docker compose start agencia-2`.
-- **Esperado:** bloqueio registrado nos participantes, `reservado > 0`, saque recusado com 422 e o bloqueio terminando quando a coordenadora volta.
-- **Observado (`bloqueio.png`):**
+- **O que fiz:** a mesma queda do cenário 3, com `docker update --restart=no` aplicado antes no container da líder, para ela não voltar sozinha (ver DECISOES). Durante a queda, um saque e o `transacoes.py`. Por fim, `docker compose start agencia-2`.
+- **O que eu esperava:** `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR` nos participantes, `reservado > 0`, o saque recusado com 422, e o bloqueio terminando quando a coordenadora volta.
+- **Observado:**
   ```
+  agencia-0-1 | [Vetor [144, 177, 328]] 2PC_VOTO_SIM {'txId': '24ec8adf…', ... 'valor': 60.0}
+  agencia-1-1 | [Vetor [139, 181, 329]] 2PC_VOTO_SIM {...}
   agencia-2-1 | [FALHA INJETADA] coordenador-antes-de-decidir: derrubando a agência 2 agora
-  agencia-0-1 | [Vetor [41, 63, 71]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {... 'coordenador': 2, 'resposta': 'sem resposta'}
-  agencia-1-1 | [Vetor [35, 64, 71]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {...}
+  agencia-1-1 | [Vetor [147, 187, 329]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {... 'resposta': 'sem resposta'}
+  agencia-0-1 | [Vetor [149, 186, 329]] 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR {... 'resposta': 'sem resposta'}
   (docker compose start agencia-2)
-  agencia-2-1 | [Vetor [35, 55, 72]] 2PC_ABORTO_PRESUMIDO {...}
-  agencia-0-1 | [Vetor [43, 67, 76]] 2PC_ABORT_APLICADO {... 'reservado': 0.0}
-  agencia-0-1 | [Vetor [44, 67, 76]] 2PC_RESOLVIDA_POR_CONSULTA {... 'decisao': 'ABORT', 'coordenador': 2}
-  agencia-1-1 | [Vetor [35, 70, 76]] 2PC_RESOLVIDA_POR_CONSULTA {...}
+  agencia-2-1 | [Vetor [139, 177, 330]] 2PC_ABORTO_PRESUMIDO {...}
+  agencia-1-1 | [Vetor [147, 190, 333]] 2PC_ABORT_APLICADO {... 'reservado': 0.0}
+  agencia-1-1 | [Vetor [147, 191, 333]] 2PC_RESOLVIDA_POR_CONSULTA {... 'decisao': 'ABORT'}
+  agencia-0-1 | [Vetor [152, 186, 333]] 2PC_ABORT_APLICADO {... 'novoSaldo': 865.0, 'reservado': 0.0}
+  agencia-0-1 | [Vetor [153, 186, 333]] 2PC_RESOLVIDA_POR_CONSULTA {... 'decisao': 'ABORT'}
   ```
-  - O cliente recebeu 503 `RESULTADO_INCERTO`, e `docker compose ps -a` mostrou a 2 como `Exited (1)`.
-  - A conta 0 ficou com `saldo 1000, reservado 60, disponivel 940`, e continuou assim depois de mais alguns segundos.
-  - O saque de 1000 recebeu **422**: "Saldo insuficiente: R$ 60.00 estão reservados por uma transferência em andamento."
+  - O cliente recebeu 503 `RESULTADO_INCERTO`. A requisição foi sem chave, então a mensagem diz para **não** repetir e conferir o extrato, com o txId. `docker compose ps -a` mostrou a 2 como `Exited (1)`.
+  - A conta 0 ficou com `saldo 865, reservado 60, disponivel 805`, e continuou assim 5 s depois.
+  - Um saque acima do disponível recebeu **422**: "Saldo disponível insuficiente: R$ 805,00 disponíveis; R$ 60,00 reservados por uma transferência em andamento."
   - Com a 2 de volta, o bloqueio terminou (`reservado 0`).
 - **Invariante:** respeitado.
 
@@ -230,9 +265,11 @@ Execução real: `e2e/s4_fase4.py`, as 3 agências em `docker compose` no contai
 
 Votar SIM não aplica nada. É uma **promessa**: "se você decidir COMMIT, eu consigo cumprir", e a garantia dela é a reserva. A promessa só obriga o participante a esperar a decisão; ela não decide nada.
 
-Quem decide é **sempre o coordenador**, e a decisão gravada por ele vence. Aqui ele não recebeu o voto (a 0 caiu antes de responder), contou como NAO e gravou ABORT. Nenhum participante recebeu COMMIT, então ninguém aplicou nada. A 0 volta com a promessa gravada (estado PREPARADO, reserva de 70) e fica sabendo do ABORT por um de dois caminhos:
-- a **reentrega** da coordenadora, que reenvia a decisão a cada 3 s para quem não confirmou. Foi o caminho observado nas 3 repetições: `2PC_ABORT_APLICADO`;
-- a **consulta** do próprio participante em dúvida a `/2pc/status/:txId` no coordenador gravado (`2PC_RESOLVIDA_POR_CONSULTA`).
+Quem decide é **sempre o coordenador**, e a decisão gravada por ele vence. No cenário 2, ele não recebeu o voto (a 0 caiu antes de responder), contou como NAO (`2PC_VOTO_TIMEOUT`) e gravou ABORT. Nenhum participante recebeu COMMIT, então ninguém aplicou nada.
+
+A 0 volta com a promessa gravada (PREPARADO, 70 reservados) e fica sabendo do ABORT por um de dois caminhos:
+- a **reentrega** da coordenadora, que reenvia a decisão a cada 3 s para quem não confirmou. Foi o caminho observado nas 3 repetições: `2PC_ABORT_APLICADO` logo depois de voltar;
+- a **consulta** do próprio participante em dúvida a `/2pc/status/:txId`, no coordenador gravado (`2PC_RESOLVIDA_POR_CONSULTA`, visto nos cenários 4b e 5).
 
 A inconsistência só existiria se o participante decidisse sozinho, aplicando o débito porque votou SIM. Ele não faz isso.
 
@@ -245,19 +282,20 @@ O 2PC escolhe preservar safety e paga com liveness: é o defeito fundamental de 
 **3. No cenário 4 o cliente recebeu erro, mas a transferência se completou. Isso é aceitável para um banco? O que a API poderia oferecer?**
 
 Um erro dizendo "falhou", seguido de uma transferência feita, não é aceitável: o cliente tentaria de novo e pagaria duas vezes. Uma resposta "**não sei**" é aceitável, se a API der um jeito de descobrir o resultado real. Neste projeto:
-- O 503 da Parte C diz isso explicitamente (`RESULTADO_INCERTO`: "pode ter sido concluída... tente a mesma transferência de novo para saber o resultado").
-- Com `Idempotency-Key`, o txId é derivado da chave (uuid5). **Repetir o pedido com a mesma chave** devolve o resultado da mesma transação, e nunca uma segunda transferência. Durante a queda, a repetição deu 409 `EM_ANDAMENTO`; depois, 200 COMMIT, uma vez só (cenário 4b). O app e o frontend guardam a chave enquanto o resultado é incerto.
-- Antes de responder 503, a agência de entrada pergunta `/2pc/status` à coordenadora por alguns segundos. Por isso, nas 3 repetições do cenário 4 o cliente já recebeu **200**: a coordenadora voltou nesse intervalo.
-- Na Parte F, o comprovante consultável por txId (`GET /comprovantes/{txId}`, segunda Lambda) dá ao cliente uma fonte de verdade independente da agência.
+- O 503 diz isso explicitamente (`RESULTADO_INCERTO`: "pode ter sido concluída"), com o txId e a agência coordenadora.
+- Com `Idempotency-Key`, o txId é derivado da chave (uuid5). **Repetir o pedido com a mesma chave** devolve o resultado da mesma transação, e nunca uma segunda transferência. No cenário 4b, durante a queda, a repetição deu 409 e não moveu nada; depois, deu 200 COMMIT, uma vez só. O app e o frontend guardam a chave enquanto o resultado é incerto.
+- **Sem chave**, repetir criaria outra transferência. Por isso o 503 sem chave diz "NÃO repita a transferência; confira o saldo e o extrato da conta antes (txId …)". Essa mensagem veio da revisão desta fase: a anterior mandava repetir em qualquer caso.
+- Antes de responder 503, a agência de entrada pergunta `/2pc/status` à coordenadora por alguns segundos. Uma transação que a coordenadora não conhece não conta como ABORT definitivo para o cliente, porque ela pode ter caído antes de gravar. Nas 3 repetições do cenário 4, o cliente já recebeu **200** dessa forma.
+- Na Parte F, o comprovante consultável por txId (`GET /comprovantes/{txId}`, a segunda Lambda) dá ao cliente uma fonte de verdade independente da agência.
 
 **4. Se a líder cai e o Bully elege outra agência, quem resolve as transações em andamento da líder antiga? O código cobre esse caso?**
 
-Cobre só em parte: **as transações continuam sendo da líder antiga**.
+Cobre em parte: **as transações continuam sendo da líder antiga**.
 - Cada participação grava o id do coordenador.
 - O participante em dúvida pergunta **ao coordenador gravado**, e não à líder atual.
-- Uma nova líder não consegue "adotar" a transação. Se o cliente repete o pedido, os participantes votam NAO `VINCULADA_A_OUTRO_COORDENADOR`, e a resposta é 409 `EM_ANDAMENTO` (observado no 4b).
+- Uma nova líder não consegue "adotar" a transação. Se o cliente repete o pedido, os participantes votam NAO `VINCULADA_A_OUTRO_COORDENADOR`, a nova líder registra `2PC_DELEGADA_A_OUTRA_COORDENADORA` e a resposta é 409 `EM_ANDAMENTO` apontando a dona. Foi o observado no 4b.
 
-Isso é de propósito: só a líder antiga sabe se gravou COMMIT. Uma nova líder que decidisse ABORT poderia contradizer um COMMIT já gravado (exatamente o cenário 4).
+Isso é de propósito: só a líder antiga sabe se gravou COMMIT. Uma nova líder que decidisse ABORT poderia contradizer um COMMIT já gravado, que é exatamente o cenário 4b.
 
 Quando a líder antiga volta:
 - `recuperar()` aborta o que ficou PREPARANDO;
@@ -266,47 +304,54 @@ Quando a líder antiga volta:
 
 Nada disso depende de ela ser líder de novo. Enquanto ela não volta, as reservas ficam presas: é o bloqueio do cenário 5.
 
-O que faltaria para a nova líder resolver:
+O que faltaria para a nova líder resolver sozinha:
 - um log de decisões **replicado**, por exemplo gravando a decisão numa maioria antes de enviá-la (Paxos Commit);
 - ou um protocolo de terminação cooperativa: os participantes perguntam uns aos outros, e se algum já recebeu a decisão ou votou NAO, todos podem decidir. Isso ainda bloqueia quando todos votaram SIM e ninguém recebeu nada;
 - ou o 3PC, que evita o bloqueio com uma fase a mais, supondo rede síncrona.
 
 ## Parte E - seções 9.2 e 9.3
 
-### Tarefa 9.2
+### Tarefa 9.2 (`transacoes-js.png` e `fase4-falhas.md`)
 
-**1. Depois de uma transferência bem-sucedida** (`fase4-falhas.md`, verificação 2, e `transacoes-js.png`):
-- A agência 2, a líder, mostra a linha `[coordenador] ... 0 -> 1 valor 10.00 estado=CONCLUIDA decisao=COMMIT ag0:D=SIM ag1:C=SIM`. É a coordenadora, com o voto de cada participante (D = débito, C = crédito).
-- A agência 0 mostra `[participante] ... DEBITO conta 0 ... estado=COMMITADO coordenador=2`.
-- A agência 1 mostra `CREDITO conta 1 ... estado=COMMITADO coordenador=2`.
+**1. Depois de uma transferência bem-sucedida:**
+- A agência 2, a líder, é a **coordenadora**: `[coordenador]  b4e72ea6  0 -> 1 valor 25.00  estado=CONCLUIDA  decisao=COMMIT  votos: débito@ag0=SIM  crédito@ag1=SIM`.
+- A agência 0 mostra `[participante] ... DEBITO conta 0 ... estado=COMMITADO  coordenador=2`.
+- A agência 1 mostra `CREDITO conta 1 ... estado=COMMITADO  coordenador=2`.
 
-Os estados que aparecem são CONCLUIDA (todos confirmaram) na coordenação e COMMITADO nas participações. Nas transações abortadas, aparecem `decisao=ABORT` e `ABORTADO` com o motivo. Uma coordenação por aborto presumido mostra os votos como `-`, porque não foram gravados.
+Os estados que aparecem:
+- na coordenação, CONCLUIDA (todos confirmaram) e a decisão;
+- nas participações, COMMITADO, ou ABORTADO com o motivo;
+- nas transações abortadas por queda da coordenadora, os votos aparecem como "não registrado": o aborto presumido não tem votos gravados.
+- No relatório da Fase 4 aparecem também:
+  - "sem resposta", para o voto que não chegou (cenários 1 e 2);
+  - a **lápide** ("ABORT recebido sem ter votado"), na agência 1 do cenário 1;
+  - uma linha `[repassada] ... coordenada pela agência 2`, na agência 1 do 4b. É a nova líder que recebeu a transação de outra e não decide nada dela.
 
 **2. Durante o bloqueio (8.5):**
 - a agência 2 aparece como "fora do ar";
-- as agências 0 e 1 mostram a participação da transação em **`estado=PREPARADO coordenador=2`**: em dúvida, com a reserva feita.
+- as agências 0 e 1 mostram a participação da transação em **`estado=PREPARADO  coordenador=2`**: em dúvida, com a reserva feita.
 
-Não há linha de coordenador porque a coordenadora é justamente quem caiu. O estado dela, `PREPARANDO`, está no disco e vira aborto presumido quando ela volta.
+Não há linha de coordenador dessa transação porque a coordenadora é justamente quem caiu. O estado dela, PREPARANDO, está no disco dela e vira aborto presumido quando ela volta. Depois que ela voltou, a mesma transação aparece como `CONCLUIDA decisao=ABORT` na 2 e `ABORTADO` nas participações.
 
 ### Perguntas (9.3)
 
 **1. O estado das transações só cresce. É um problema? Que política de limpeza, e que cuidado com o aborto presumido?**
 
 Num sistema real, é um problema: o arquivo é regravado inteiro a cada mudança, então cada transação deixa todas as seguintes mais lentas, e o disco cresce sem limite. A limpeza precisa respeitar o aborto presumido, porque **apagar o registro de um COMMIT faz quem perguntar depois receber "desconhecida → ABORT"**. A política proposta:
-- **Coordenação:** apagar só quando estiver CONCLUIDA, ou seja, **todos os participantes confirmaram** (o campo `confirmou` já existe), e depois de um prazo de retenção. Uma coordenação DECIDIDA com alguém sem confirmar não pode sair. Uma ABORT pode sair mais cedo, porque esquecê-la dá a mesma resposta (aborto presumido).
+- **Coordenação:** apagar só quando estiver CONCLUIDA, ou seja, **todos os participantes confirmaram** (o campo `confirmou` já existe), e depois de um prazo de retenção. Uma coordenação DECIDIDA com alguém sem confirmar não pode sair.
 - **Participação:** apagar COMMITADO e ABORTADO depois do prazo; PREPARADO nunca.
 - **Lápides** (ABORT antes do voto): manter por mais tempo que a janela de reentrega do "preparar". Sem a lápide, um "preparar" atrasado reservaria de novo.
-- **Idempotência:** manter a chave por mais tempo que o maior intervalo em que um cliente repete o pedido.
-- Mover o que sai para um arquivo de histórico ou auditoria (o comprovante da Parte F já guarda isso fora da agência).
+- **Idempotência:** manter o registro da chave e da transação por mais tempo que o maior intervalo em que um cliente repete o pedido. Senão, a repetição com a mesma chave abriria uma coordenação nova.
+- Mover o que sai para um arquivo de histórico ou auditoria. O comprovante da Parte F já guarda isso fora da agência.
 
 **2. Em que situação o vetor ajuda a entender uma falha do 2PC que o horário de parede não ajudaria?**
 
 No cenário 2 (`falha-participante.png`), pelo horário, o `2PC_VOTO_SIM` da agência 0 aparece **antes** da `2PC_DECISAO_ABORT` da 2. Isso sugere "o coordenador viu o SIM e mesmo assim abortou". Os vetores mostram outra coisa:
-- voto: `[11, 9, 18]`;
-- decisão: `[7, 13, 22]`.
+- voto: `[4, 0, 5]`;
+- decisão: `[0, 4, 9]`.
 
-Nenhum vetor é menor ou igual ao outro (11 > 7, mas 9 < 13): os eventos são **concorrentes**. A decisão não depende causalmente do voto, ou seja, o voto nunca chegou à coordenadora, e o ABORT foi por timeout.
+Nenhum vetor é menor ou igual ao outro (4 > 0 na primeira posição, 0 < 4 na segunda): os eventos são **concorrentes**. A decisão não depende causalmente do voto, ou seja, o voto nunca chegou à coordenadora, e o ABORT foi por timeout (`2PC_VOTO_TIMEOUT [0, 4, 8]`). Já a aplicação do ABORT na 0, depois de voltar, `[10, 9, 22]`, é maior que a decisão: veio **dela**.
 
-Já no cenário 5, `2PC_ABORT_APLICADO [43, 67, 76]` na 0 é maior que `2PC_ABORTO_PRESUMIDO [35, 55, 72]` na 2: a aplicação veio **daquela** decisão. É o que o `mesclar_logs.py` usa para parear decisão e aplicação pelo txId.
+O vetor também denunciou um defeito real desta fase. Antes da correção do relógio, a agência de entrada aplicava a decisão que soube pelo `/2pc/status` sem fundir o vetor da coordenadora. O log mostrava `2PC_COMMIT_APLICADO [102, 129, 231]` concorrente com a `2PC_DECISAO_COMMIT [101, 132, 235]` que ele aplicava. Pelo horário, estava tudo em ordem; pelo vetor, a relação de causa tinha sumido. Depois da correção, no mesmo cenário: `[97, 109, 228]` ≥ `[91, 104, 228]`.
 
 Os horários de parede de máquinas diferentes podem estar dessincronizados (aqui, todos os containers usam o relógio do mesmo host), e não dizem quem viu o quê. O vetor diz.

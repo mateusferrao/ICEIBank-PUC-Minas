@@ -167,7 +167,12 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
   - com a líder de volta, o COMMIT foi entregue e a repetição deu 200, uma única vez.
 
   Com o pedido feito direto na líder, a conexão cai sem resposta.
-- **Cenário 8.2: quem avisa o participante.** O roteiro espera `2PC_RESOLVIDA_POR_CONSULTA` na agência que caiu. Aqui, nas 3 repetições, o ABORT chegou antes pela **reentrega da coordenadora** (a cada 3 s, `2PC_ABORT_APLICADO`), porque o participante só consulta depois de 6 s em dúvida (idade mínima, regra da Fase 2). A decisão é a mesma pelos dois caminhos. A consulta aparece no cenário 5 (`bloqueio.png`) e nos testes unitários.
+- **Cenários 8.2 e 8.3: como o participante fica sabendo.** O roteiro diz que o participante em dúvida pergunta ao coordenador (`2PC_RESOLVIDA_POR_CONSULTA`). Aqui ele só pergunta depois de 6 s em dúvida (idade mínima, regra da Fase 2), e a decisão costuma chegar antes por outro caminho. Os logs anexados a `docs/sprint4/e2e/fase4-falhas.md` mostram qual caminho foi usado em cada caso:
+  - **8.2:** a agência que caiu recebe o ABORT pela **reentrega da coordenadora** (a cada 3 s) assim que volta (`2PC_ABORT_APLICADO` logo depois do "Application startup complete"). Foi assim nas 3 repetições.
+  - **8.3:** a agência 0 é a **agência de entrada**. Ao perguntar `/2pc/status` para responder o cliente, ela recebe o ABORT presumido e o aplica à própria participação (regra T7). A agência 1 recebe pela reentrega.
+
+  Em nenhuma das repetições a reserva ficou presa: no 8.3, ela já estava liberada quando o cliente recebeu a resposta. O caminho da **consulta** aparece de verdade quando a coordenadora fica fora mais tempo que a idade mínima: no cenário 5 (`bloqueio.png`, as duas agências) e no 4b (agência 1). Ele também é coberto pelos testes `test_participante.py`.
+  A decisão aplicada é a mesma por qualquer caminho. Desde a correção do relógio da Fase 4, a aplicação também fica **causalmente depois** da decisão no vetor, inclusive pela agência de entrada.
 - **Referência errada do print `bloqueio.png`.** Aponta para "seção 8.4", mas o bloqueio é o 8.5.
 - **Seção 11 ausente.** Ela é citada em 2.2, mas não existe no texto.
 - **`.env.example`.** É citado na 10.6, mas não aparece na estrutura da 4.1.
