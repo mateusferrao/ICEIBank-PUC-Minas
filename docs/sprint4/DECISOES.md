@@ -99,6 +99,18 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
 22. **O caminho antigo de transferência**, que existe enquanto as Fases 1 e 2 estão em andamento, também chama `salvar()`.
 23. **`recuperar()`** é síncrono no lifespan. As entregas e o resolvedor rodam em segundo plano, com retry.
 
+## Detalhes do participante (Fase 2) que vão além do código de referência
+
+- **Ordem das partes.** A rota `/2pc/status/{txId}` e os pontos de falha `coordenador-antes-de-decidir` e `coordenador-apos-decidir` chegam com o coordenador, na Parte C (Fase 3). Antes disso, o participante em dúvida não recebe resposta, registra o bloqueio e fica esperando.
+- **Bloqueio só quando a coordenadora não responde.** Se ela responde `EM_ANDAMENTO`, a votação ainda está correndo e isso **não** é registrado como bloqueio. É o mesmo critério do código de referência, onde o aviso fica no `catch`.
+- **Eventos e estado novos:**
+  - `2PC_LAPIDE_ABORT`: um ABORT de uma transação desconhecida grava uma participação com estado `LAPIDE` e `operacao: null`, que aparece no `/2pc/transacoes` (regra T6).
+  - `2PC_DECISAO_IGNORADA`: chegou uma decisão de uma coordenadora que não é a da transação (regra T1).
+- **`decidir` sem `coordenador`.** O corpo da tarefa 6.5 (`{"txId":"teste-1","decisao":"COMMIT"}`) não diz quem decidiu, e é aceito assim. O vínculo da regra T1 só é conferido quando a coordenadora se identifica, o que o coordenador desta implementação sempre faz. Isso é um limite: com o token interno, alguém pode decidir sem se identificar (ver Pergunta A4).
+- **`aplicadas`.** A resposta do `decidir` traz quantas operações foram aplicadas agora: 1 ou 2 na primeira vez e 0 numa decisão repetida. Isso torna a idempotência visível.
+- **Marcador de falha.** O nome é `falha-2pc-agencia-N-<ponto>.consumida`, no lugar de `falha-N-<ponto>.consumida`. O comando de limpeza do roteiro (`rm -f /dados/falha-*`) continua valendo.
+- **Ponto `participante-antes-de-aplicar`.** Só dispara quando ainda há algo `PREPARADO` para aplicar; uma decisão repetida não derruba a agência.
+
 ## Observações sobre o próprio roteiro
 
 Pontos para avisar o professor, como pede a nota de transparência. Não são defeitos deste projeto.

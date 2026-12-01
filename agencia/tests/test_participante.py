@@ -285,3 +285,27 @@ def test_duas_transferencias_simultaneas_da_mesma_conta_nao_passam_do_saldo(past
     assert r["voto"] == "NAO" and r["codigo"] == "SALDO_INSUFICIENTE"
     decidir(c, tx="t1")
     assert (conta(c)["saldo"], conta(c)["reservado"]) == (20.0, 0.0)
+
+
+def test_decisao_repetida_aplica_zero(pasta):
+    c = _com_conta(1000)
+    preparar(c)
+    assert decidir(c).json()["aplicadas"] == 1
+    assert decidir(c).json()["aplicadas"] == 0
+
+
+def test_em_andamento_nao_e_bloqueio(pasta):
+    """Se a coordenadora responde EM_ANDAMENTO (ainda votando), não é bloqueio:
+    só a falta de resposta é (como no roteiro)."""
+    c = _com_conta(1000)
+    preparar(c)
+    falso = _app_com_coordenador_falso([{"decisao": "EM_ANDAMENTO"}, {"decisao": "EM_ANDAMENTO"}])
+    _resolver(falso)
+    _resolver(falso)
+    assert "2PC_BLOQUEADA_AGUARDANDO_COORDENADOR" not in [e["tipo"] for e in falso.app.state.registro.ler_eventos()]
+
+
+def test_nao_por_reserva_diz_saldo_disponivel(pasta):
+    c = _com_conta(1000)
+    preparar(c, tx="a", valor=700)
+    assert "disponível" in preparar(c, tx="b", valor=700).json()["motivo"]

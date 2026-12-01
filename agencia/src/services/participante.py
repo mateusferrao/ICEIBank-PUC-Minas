@@ -163,6 +163,8 @@ class Participante:
             if vetor_esperado is not None and conta["saldo_centavos"] >= op["valorCentavos"]:
                 return ("Parte do saldo está reservada por uma transferência em andamento.",
                         "SALDO_RESERVADO")
+            if conta["saldo_centavos"] >= op["valorCentavos"]:
+                return "Saldo disponível insuficiente (parte do saldo está reservada).", "SALDO_INSUFICIENTE"
             return "Saldo insuficiente.", "SALDO_INSUFICIENTE"
         return None, None
 
@@ -229,7 +231,9 @@ class Participante:
                     p, novoSaldo=centavos_para_reais(conta["saldo_centavos"]),
                     reservado=centavos_para_reais(conta.get("reservado_centavos", 0))))
             self._avisou_bloqueio.discard(tx_id)
-        return {"ok": True, "vetorEnvio": estado.relogio.ao_enviar()}
+        # `aplicadas`: quantas operações esta decisão aplicou agora. Numa decisão
+        # repetida é 0, e isso mostra a idempotência (Pergunta 6.6-2).
+        return {"ok": True, "aplicadas": len(aplicados), "vetorEnvio": estado.relogio.ao_enviar()}
 
     # ----------------------------------------------------- resolução de dúvida
     async def resolver_em_duvida(self) -> None:
@@ -249,12 +253,13 @@ class Participante:
                     self.estado.registro.registrar("2PC_RESOLVIDA_POR_CONSULTA", self.estado.relogio.evento_local(),
                                                    {"txId": tx_id, "decisao": decisao, "coordenador": coordenador})
                     self.decidir({"txId": tx_id, "decisao": decisao, "coordenador": coordenador})
-                elif tx_id not in self._avisou_bloqueio:
+                elif decisao is None and tx_id not in self._avisou_bloqueio:
+                    # Só é bloqueio quando a coordenadora NÃO responde. Se ela
+                    # responde EM_ANDAMENTO, a votação ainda está correndo.
                     self._avisou_bloqueio.add(tx_id)
                     self.estado.registro.registrar(
                         "2PC_BLOQUEADA_AGUARDANDO_COORDENADOR", self.estado.relogio.evento_local(),
-                        {"txId": tx_id, "coordenador": coordenador,
-                         "resposta": decisao or "sem resposta"})
+                        {"txId": tx_id, "coordenador": coordenador, "resposta": "sem resposta"})
         finally:
             self._resolvendo = False
 
