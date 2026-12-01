@@ -21,7 +21,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | G4 | JWT continua nas rotas públicas | 4.1 | 1 | [x] JWT continua nas rotas de conta (`docs/sprint4/e2e/fase1-parte-a.md` #3; `tests/test_auth.py`) |
 | G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
 | G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [x] 13 prints do roteiro + `funcionalidade-adicional.png`, reais (Linux, `Get-Date` no começo e no fim), em `evidencias/sprint4/` |
-| G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [ ] |
+| G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [~] 30+ commits pequenos, um por passo, com as mensagens do roteiro (`git log origin/main..`). As datas são as reais, de 30/11 a 01/12/2026; não foram fabricadas datas espalhadas por 3 semanas (`RESPOSTAS.md`, Dívidas) |
 | G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [x] `RESPOSTAS.md`, "Declaração de uso de IA" (Sprint 4); `docs/sprint4/DEFESA.md` |
 | G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #1 |
 | G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [x] os nomes do 2PC no `docker compose logs` (`fase4-falhas.md`) e `NUVEM_EVENTO_PUBLICADO`/`NUVEM_PUBLICACAO_FALHOU` (`docs/sprint4/e2e/fase5-nuvem.md`, `nuvem-fora-do-ar.png`) |
@@ -195,7 +195,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 |---|---|---|
 | DOC1 | `docs/sprint4/` (ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA, e2e) | [x] `docs/sprint4/`: ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA e `e2e/` |
 | DOC2 | `RESPOSTAS.md` com a seção Sprint 4 no topo (funcionalidade, respostas, cenários, desvios, regressão, dívidas, declaração de IA) | [x] `RESPOSTAS.md`, seção Sprint 4 no topo |
-| DOC3 | README atualizado (como subir com Docker e LocalStack) | [ ] |
-| DOC4 | `evidencias/sprint4/README.md` (como cada print foi gerado, plataforma) | [ ] |
+| DOC3 | README atualizado (como subir com Docker e LocalStack) | [x] `README.md`, quadro do topo: Sprint 4 entregue, como subir, os 6 passos da nuvem local e o demo |
+| DOC4 | `evidencias/sprint4/README.md` (como cada print foi gerado, plataforma) | [x] `evidencias/sprint4/README.md`: Linux, `prints_s4.py`, a função `Entrar`, o override só de validação do LocalStack e o que cada print mostra |
 | DOC5 | `agencia/demo-sprint4.ps1` (Windows e Linux) | [ ] |
-| DOC6 | Roteiro do vídeo | [ ] |
+| DOC6 | Roteiro do vídeo | [x] `roteiro-video-sprint4.md` (9 cenas com a fala pronta, para gravar no Windows) |
