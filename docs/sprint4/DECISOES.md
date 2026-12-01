@@ -157,7 +157,17 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
   - **com a agência 2 parada** (`docker compose stop agencia-2`): o participante fica em dúvida e a decisão manual é aplicada. É o resultado que o roteiro espera.
   - **com ela no ar**: o aborto presumido aparece, e isso também é registrado.
 - **Cenário 8.5 com `restart: on-failure`.** O Docker reinicia o coordenador na hora, e ele aborta e entrega a decisão antes de dar tempo de rodar `docker compose stop`. Para um bloqueio reproduzível, a política do container da líder é trocada antes de injetar a falha (`docker update --restart=no <container>`) e restaurada depois.
-- **Cenário 8.4 e o erro que o cliente vê.** Depende da agência de entrada. Pela agência que não é líder, o cliente recebe 503 (`RESULTADO_INCERTO`). Direto na líder, a conexão cai sem resposta.
+- **Cenários 8.3 e 8.4: o que o cliente vê (observado na Fase 4).** Antes de responder 503 `RESULTADO_INCERTO`, a agência de entrada pergunta `/2pc/status` à coordenadora durante alguns segundos. Com `restart: on-failure`, a líder volta em cerca de 1 s, dentro dessa espera. Por isso, nas 3 repetições:
+  - no 8.3, o cliente recebeu **422** com o código `ABORTO_PRESUMIDO`;
+  - no 8.4, recebeu **200 COMMIT** (`consultadoNaCoordenadora`), e não o erro que o roteiro descreve.
+
+  O 503 do roteiro aparece quando a líder fica fora mais tempo que a espera. Isso foi reproduzido no **cenário 4b** (`docker update --restart=no`):
+  - o cliente recebeu 503;
+  - repetir a chave com a líder fora deu 409 `EM_ANDAMENTO`, sem segunda transferência;
+  - com a líder de volta, o COMMIT foi entregue e a repetição deu 200, uma única vez.
+
+  Com o pedido feito direto na líder, a conexão cai sem resposta.
+- **Cenário 8.2: quem avisa o participante.** O roteiro espera `2PC_RESOLVIDA_POR_CONSULTA` na agência que caiu. Aqui, nas 3 repetições, o ABORT chegou antes pela **reentrega da coordenadora** (a cada 3 s, `2PC_ABORT_APLICADO`), porque o participante só consulta depois de 6 s em dúvida (idade mínima, regra da Fase 2). A decisão é a mesma pelos dois caminhos. A consulta aparece no cenário 5 (`bloqueio.png`) e nos testes unitários.
 - **Referência errada do print `bloqueio.png`.** Aponta para "seção 8.4", mas o bloqueio é o 8.5.
 - **Seção 11 ausente.** Ela é citada em 2.2, mas não existe no texto.
 - **`.env.example`.** É citado na 10.6, mas não aparece na estrutura da 4.1.
