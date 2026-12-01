@@ -164,9 +164,15 @@ def roteiro(rel: Relatorio) -> None:
     rel.checar("a promessa estava em disco: depois do reinício a conta 0 tem 70 reservados",
                conta(0, 0)["reservado"] == 70.0, str(conta(0, 0)))
     time.sleep(10)  # idade mínima de 6 s antes de perguntar + o intervalo de 3 s
-    rel.checar("em dúvida, ele pergunta à coordenadora 2 e registra 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR "
-               "(a rota /2pc/status só existe a partir da Parte C)",
-               "2PC_BLOQUEADA_AGUARDANDO_COORDENADOR" in tipos(0))
+    # Com o código final (Parte C no ar), a agência 2 tem /2pc/status e não conhece
+    # 'queda-voto' (quem "coordenou" foi este teste): responde ABORT por aborto
+    # presumido, e o participante resolve a dúvida sozinho. Na Fase 2, sem a rota,
+    # ele ficava BLOQUEADO (ver DECISOES, "Tarefa 6.5 numa agência com o 2PC completo").
+    novos = tipos(0)
+    rel.checar("em dúvida, ele pergunta à coordenadora 2; com a Parte C no ar ela não conhece a transação e "
+               "responde ABORT (aborto presumido): 2PC_RESOLVIDA_POR_CONSULTA e os 70 liberados",
+               "2PC_RESOLVIDA_POR_CONSULTA" in novos and conta(0, 0)["reservado"] == 0.0,
+               str([t for t in novos if t.startswith("2PC_")][-4:]))
     ls = compose("exec", "-T", "agencia-0", "sh", "-c", "ls /dados")
     rel.checar("marcador falha-2pc-agencia-0-participante-apos-votar.consumida no volume (não cai de novo)",
                "falha-2pc-agencia-0-participante-apos-votar.consumida" in ls, ls.replace("\n", " "))

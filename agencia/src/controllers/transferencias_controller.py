@@ -110,10 +110,10 @@ async def _encaminhar(estado, lider: int, pedido: dict) -> tuple[int, dict]:
         decidido = await _esperar_decisao(estado, lider, pedido["tx_id"], _impressao(pedido))
         if decidido is not None:
             return decidido
-        return 503, {"detail": "A coordenadora não respondeu a tempo e a transferência pode ter sido concluída. "
-                               "Tente a mesma transferência de novo para saber o resultado: o reenvio não "
-                               "transfere duas vezes.",
-                     "codigo": "RESULTADO_INCERTO", "txId": pedido["tx_id"]}
+        return 503, {"detail": f"A coordenadora (agência {lider}) não respondeu a tempo e a transferência pode ter "
+                               "sido concluída. Repita a transferência com a mesma Idempotency-Key para saber o "
+                               "resultado: o reenvio com a mesma chave não transfere duas vezes.",
+                     "codigo": "RESULTADO_INCERTO", "txId": pedido["tx_id"], "coordenador": lider}
     try:
         dados = r.json()
     except ValueError:
@@ -137,6 +137,12 @@ async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
         # Essa agência não é a dona: pergunta a quem é.
         return await _perguntar_status(estado, dados["coordenadaPor"], tx_id, impressao, saltos - 1)
     if decisao not in ("COMMIT", "ABORT") or dados.get("coordenadaPor") is not None:
+        return None
+    if "estado" not in dados:
+        # "Transação desconhecida" (aborto presumido) serve para o participante,
+        # mas não é resposta definitiva para o cliente: a coordenadora pode ter
+        # caído antes de gravar o PREPARANDO, e repetir a chave abriria uma
+        # coordenação nova que pode dar COMMIT. Fica incerto (503).
         return None
     if dados.get("impressao") is not None and dados["impressao"] != impressao:
         return 422, {"detail": "Esta Idempotency-Key já foi usada para outra transferência.",
@@ -208,6 +214,12 @@ async def transferir(request: Request, body: TransferenciaIn, usuario: UsuarioAu
     tx_id = derivar_tx_id(usuario, "tr", idempotency_key)
     status, corpo = await executar(estado, tx_id=tx_id, id_origem=body.idOrigem, id_destino=body.idDestino,
                                    valor=centavos_ok(body.valor), usuario=usuario)
+    if status == 503 and corpo.get("codigo") == "RESULTADO_INCERTO" and not idempotency_key:
+        # Sem chave, o txId foi sorteado: repetir criaria OUTRA transferência.
+        corpo = {**corpo, "detail": (
+            f"A coordenadora (agência {corpo.get('coordenador')}) não respondeu a tempo e a transferência pode ter "
+            "sido concluída. Este pedido foi enviado sem Idempotency-Key: NÃO repita a transferência; confira o "
+            f"saldo e o extrato da conta antes (txId {tx_id}).")}
     status, corpo = montar_resposta(estado, status, corpo, body.idOrigem)
     return JSONResponse(status_code=status, content=corpo)
 

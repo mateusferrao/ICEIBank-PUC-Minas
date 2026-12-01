@@ -199,6 +199,18 @@ def test_coordenador_cai_antes_de_decidir_aborto_presumido(queda):
         assert coord.status_de("t83")["presumido"] is True
         resumo = coord.resumo(coord._coordenacoes["t83"])
         assert resumo["codigos"] == ["ABORTO_PRESUMIDO"] and "aborto presumido" in resumo["motivos"][0]
+        # A marca sobrevive a mais um reinício (vem do disco, não da memória).
+        await rede.derrubar(2)
+        await rede.subir(2)
+        assert rede.apps[2].state.coordenador.status_de("t83")["presumido"] is True
+        # A agência de entrada transforma isso em 422 com o motivo do aborto presumido.
+        from src.controllers.transferencias_controller import _perguntar_status
+        status, corpo = await _perguntar_status(rede.apps[0].state, 2, "t83",
+                                                rede.apps[2].state.coordenador._coordenacoes["t83"]["impressao"])
+        assert status == 422 and corpo["codigos"] == ["ABORTO_PRESUMIDO"]
+        # Uma transação que a coordenadora nem conhece NÃO vira ABORT definitivo
+        # para o cliente (ela pode ter caído antes de gravar): fica incerta.
+        assert await _perguntar_status(rede.apps[0].state, 2, "nunca-vista", ["ana", 0, 1, 1000]) is None
     rodar(cenario)
 
 
@@ -292,12 +304,34 @@ def test_resposta_que_nao_chega_vira_resultado_incerto_e_o_reenvio_da_o_resultad
         rede.rot.atraso_resposta[lider] = 2.5  # a resposta da líder (e o status) demora mais que os prazos
         r = await transferir(rede, 0, 0, 1, 10, chave="incerta")
         assert r.status_code == 503 and r.json()["codigo"] == "RESULTADO_INCERTO" and r.json()["txId"]
+        assert "mesma Idempotency-Key" in r.json()["detail"] and "agência 2" in r.json()["detail"]
         del rede.rot.atraso_resposta[lider]
         # a lentidão também atrasou os heartbeats: espera o Bully se acertar de novo
         await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=10, descricao="líder 2 de novo")
         de_novo = await transferir(rede, 0, 0, 1, 10, chave="incerta")
         assert de_novo.status_code == 200 and de_novo.json()["txId"] == r.json()["txId"], de_novo.text
         assert (await conta(rede, 0))["saldo"] == 90.0  # uma vez só
+    rodar(cenario)
+
+
+def test_resultado_incerto_sem_chave_nao_manda_repetir(monkeypatch):
+    """Revisão de produto (Fase 4): sem Idempotency-Key o txId é sorteado, então
+    repetir criaria outra transferência. O 503 manda NÃO repetir e conferir o extrato."""
+    from src.controllers import transferencias_controller as tc
+    monkeypatch.setattr(tc, "TIMEOUT_ENCAMINHAR_S", 0.3)
+    monkeypatch.setattr(tc, "ESPERA_RESULTADO_INCERTO_S", 0.3)
+
+    async def cenario(rede):
+        await subir_tres(rede)
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        lider = next(h for h, a in rede.rot.apps.items() if a is rede.apps[2])
+        rede.rot.atraso_resposta[lider] = 2.5
+        r = await transferir(rede, 0, 0, 1, 10)
+        assert r.status_code == 503 and r.json()["codigo"] == "RESULTADO_INCERTO"
+        assert "NÃO repita" in r.json()["detail"] and r.json()["txId"] in r.json()["detail"]
+        del rede.rot.atraso_resposta[lider]
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=10, descricao="líder 2 de novo")
     rodar(cenario)
 
 

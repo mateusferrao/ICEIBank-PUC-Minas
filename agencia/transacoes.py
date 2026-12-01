@@ -5,9 +5,10 @@ Python desde o Sprint 1). Consulta GET /2pc/transacoes nas 3 agências, com o
 x-token-interno, e mostra o que cada uma conhece como coordenadora e como
 participante, e em que estado está.
 
-Uso (PowerShell, na pasta agencia/, com as agências no ar em localhost):
+Uso (PowerShell, na pasta agencia/, com as agências no ar em localhost e o
+venv do projeto, que tem httpx e python-dotenv):
     $env:TOKEN_INTERNO = ((Get-Content ..\\.env | Where-Object { $_ -like 'TOKEN_INTERNO=*' }) -split '=', 2)[1]
-    python transacoes.py
+    .venv\\Scripts\\python transacoes.py      # Windows (no Linux: .venv/bin/python)
 
 Sem a variável, o script também procura o TOKEN_INTERNO no .env da raiz.
 """
@@ -30,6 +31,25 @@ def _reais(valor) -> str:
     return f"{valor:.2f}" if isinstance(valor, (int, float)) else str(valor)
 
 
+_OPERACAO = {"DEBITO": "débito", "CREDITO": "crédito"}
+
+
+def _voto(p: dict) -> str:
+    """'débito@ag0=SIM', 'crédito@ag1=sem resposta', ... e se ainda falta a confirmação."""
+    op = _OPERACAO.get((p.get("operacao") or {}).get("tipo"), "?")
+    voto = p.get("voto")
+    if voto is None:
+        texto = "não registrado"  # a coordenadora caiu antes de gravar os votos (aborto presumido)
+    elif voto == "NAO" and p.get("codigo") == "NAO_RESPONDEU":
+        texto = "sem resposta"
+    elif voto == "NAO" and p.get("codigo"):
+        texto = f"NAO ({p['codigo']})"
+    else:
+        texto = voto
+    falta = "" if p.get("confirmou") else " (ainda não confirmou a decisão)"
+    return f"{op}@ag{p['agencia']}={texto}{falta}"
+
+
 def mostrar(agencia: dict) -> list[str]:
     linhas = [f"\n=== Agência {agencia['id']} ({agencia['url']}) ==="]
     try:
@@ -39,17 +59,25 @@ def mostrar(agencia: dict) -> list[str]:
         return linhas + ["  fora do ar"]
     if r.status_code != 200:
         return linhas + [f"  resposta {r.status_code} (token interno correto?)"]
-    dados = r.json()
+    try:
+        dados = r.json()
+    except ValueError:
+        return linhas + ["  resposta inválida (não é JSON)"]
     for c in dados.get("coordenacoes", []):
-        votos = " ".join(f"ag{p['agencia']}:{p['operacao']['tipo'][0]}={p.get('voto') or '-'}"
-                         + ("" if p.get("confirmou") else "(nao confirmou)") for p in c.get("participantes", []))
-        extra = f"  coordenada por {c['coordenadaPor']}" if c.get("coordenadaPor") is not None else ""
-        linhas.append(f"  [coordenador]  {c['txId'][:8]}  {c.get('idOrigem')} -> {c.get('idDestino')} "
-                      f"valor {_reais(c.get('valor'))}  estado={c['estado']}  decisao={c.get('decisao')}  {votos}{extra}")
+        cabeca = (f"  [coordenador]  {c['txId'][:8]}  {c.get('idOrigem')} -> {c.get('idDestino')} "
+                  f"valor {_reais(c.get('valor'))}  ")
+        if c.get("coordenadaPor") is not None:
+            # Registro de uma agência que recebeu o txId depois (nova líder) e o
+            # entregou à dona: ela não decide nem aplica nada desta transação.
+            linhas.append(cabeca.replace("[coordenador] ", "[repassada]   ", 1)
+                          + f"coordenada pela agência {c['coordenadaPor']} (só ela decide o resultado)")
+            continue
+        votos = "  ".join(_voto(p) for p in c.get("participantes", []))
+        linhas.append(cabeca + f"estado={c['estado']}  decisao={c.get('decisao') or '-'}  votos: {votos}")
     for p in dados.get("participacoes", []):
         op = p.get("operacao") or {}
         if p.get("estado") == "LAPIDE":
-            linhas.append(f"  [participante] {p['txId'][:8]}  (lápide: ABORT chegou antes do voto)")
+            linhas.append(f"  [participante] {p['txId'][:8]}  (lápide: ABORT recebido sem ter votado)")
             continue
         motivo = f"  motivo: {p['motivo']}" if p.get("estado") == "ABORTADO" and p.get("motivo") else ""
         linhas.append(f"  [participante] {p['txId'][:8]}  {op.get('tipo')} conta {op.get('idConta')} "

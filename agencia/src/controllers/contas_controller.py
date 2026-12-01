@@ -26,6 +26,13 @@ from ..services.vetorial import comparar
 ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 
+def _brl(centavos: int) -> str:
+    """1234567 -> '12.345,67' (formato brasileiro, como nas mensagens de validação)."""
+    reais, resto = divmod(abs(centavos), 100)
+    texto = f"{reais:,}".replace(",", ".") + f",{resto:02d}"
+    return ("-" if centavos < 0 else "") + texto
+
+
 def conta_para_resposta(conta: dict, vetor: list[int] | None = None) -> dict:
     """Monta a versão pública da conta: saldo em reais, sem os campos internos.
 
@@ -180,8 +187,8 @@ def _aplicar(estado, conta: dict, valor_reais: float, sinal: int) -> tuple[list[
             # O dinheiro existe, mas parte dele está em dúvida (reservada por uma
             # transferência 2PC em andamento): o cliente precisa saber o porquê.
             raise HTTPException(status_code=422, detail=(
-                f"Saldo insuficiente: R$ {centavos_para_reais(reservado):.2f} estão reservados por uma "
-                "transferência em andamento."))
+                f"Saldo disponível insuficiente: R$ {_brl(saldo_disponivel_centavos(conta))} disponíveis; "
+                f"R$ {_brl(reservado)} reservados por uma transferência em andamento."))
         raise HTTPException(status_code=422, detail="Saldo insuficiente.")
     ts = estado.relogio.evento_local()
     conta["saldo_centavos"] += sinal * valor_centavos

@@ -193,7 +193,10 @@ class Coordenador:
 
     @staticmethod
     def _de_outra(coord: dict) -> dict:
-        return {"detail": "Esta transferência está sendo coordenada por outra agência.", "codigo": "EM_ANDAMENTO",
+        return {"detail": (f"Esta transferência é coordenada pela agência {coord.get('coordenadaPor')}, que a "
+                           "iniciou; só ela sabe o resultado. Ele fica disponível quando ela responder: tente de "
+                           "novo mais tarde com a mesma Idempotency-Key (não será transferido duas vezes)."),
+                "codigo": "EM_ANDAMENTO",
                 "txId": coord["txId"], "coordenadorDaTransacao": coord.get("coordenadaPor")}
 
     @staticmethod

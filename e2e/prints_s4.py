@@ -174,12 +174,6 @@ Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method
 
 LOGS_FALHA = "agencia-0 agencia-1 agencia-2 2>&1 | grep --line-buffered -E '2PC_|FALHA|BULLY_NOVO_LIDER|Application startup'"
 
-# O transacoes.py roda no host (como o "node transacoes.js" do roteiro), com o
-# token carregado do .env para a variável de ambiente, sem imprimir o valor.
-TRANSACOES = r"""
-Cmd 'Push-Location agencia; .venv/bin/python transacoes.py; Pop-Location'
-"""
-
 
 LOGIN_DUPLO = r"""
 Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
@@ -263,14 +257,29 @@ Cmd 'Start-Sleep -Seconds 4'
     subprocess.run(["docker", "update", "--restart=on-failure", compose("ps", "-aq", "agencia-2").strip()],
                    capture_output=True)
     _recriar_sem_falhas()
-    # 9.2: transacoes.py depois das transferências acima e de uma bem-sucedida.
-    capturar("transacoes-js", largura_ps="200x64+0+0", espera=16, script=r"""
+    # 9.2: transacoes.py durante um bloqueio (8.5) e depois de uma transferência bem-sucedida.
+    _contas_fase4()
+    capturar("transacoes-js", largura_ps="190x84+0+0", fs=9, espera=75, script=r"""
 Cmd 'Get-Date'
 Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
-Cmd 'Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":25}'' | Format-List txId, resultado, coordenador'
-{TOKEN}
-""".replace("{TOKEN}", "Cmd @'\n" + CARREGAR_TOKEN + "\n'@") + TRANSACOES + "\nCmd 'Get-Date'\n")
-
+Cmd '$env:FALHA_2PC_2 = "coordenador-antes-de-decidir"; docker compose up -d agencia-2 2>&1 | Select-Object -Last 1'
+Cmd @'
+{ESPERA2}
+'@
+Cmd 'docker compose exec agencia-2 sh -c "rm -f /dados/falha-*"; docker update --restart=no $(docker compose ps -aq agencia-2) | Out-Null; Start-Sleep -Seconds 4'
+Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":60}'' -TimeoutSec 30 } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode }'
+Cmd 'Start-Sleep -Seconds 3; Push-Location agencia; .venv/bin/python transacoes.py; Pop-Location'
+Cmd 'docker update --restart=on-failure $(docker compose ps -aq agencia-2) | Out-Null; docker compose start agencia-2 2>&1 | Select-Object -Last 1'
+Cmd @'
+{ESPERA2}
+'@
+Cmd 'Start-Sleep -Seconds 6; Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":25}'' | Format-List txId, resultado, coordenador'
+Cmd 'Push-Location agencia; .venv/bin/python transacoes.py; Pop-Location'
+Cmd 'Remove-Item Env:FALHA_2PC_2; Get-Date'
+""".replace("{ESPERA2}", ESPERAR_AGENCIA.replace("{porta}", "4002")))
+    subprocess.run(["docker", "update", "--restart=on-failure", compose("ps", "-aq", "agencia-2").strip()],
+                   capture_output=True)
+    _recriar_sem_falhas()
 
 if __name__ == "__main__":
     {"fase1": fase1, "fase3": fase3, "fase4": fase4}[sys.argv[1]]()
