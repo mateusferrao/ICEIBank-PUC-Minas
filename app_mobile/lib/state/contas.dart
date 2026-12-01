@@ -537,20 +537,21 @@ class ContasNotifier extends ChangeNotifier {
       _chavesSemResposta.remove(operacao);
       // A resposta traz a conta de origem com o vetor novo (decisão D29).
       if (r['contaOrigem'] is Map<String, dynamic>) _guardar(r['contaOrigem'] as Map<String, dynamic>);
-      final local = Ambiente.agenciaDe(origem) == Ambiente.agenciaDe(destino);
-      if (local && contas.containsKey(destino)) {
+      // Destino também é uma conta da pessoa (em qualquer agência): atualiza o
+      // saldo dela, que o COMMIT acabou de mudar.
+      if (contas.containsKey(destino)) {
         try {
           _guardar(await api.consultar(destino));
         } on ApiErro catch (_) {}
       }
       _avisar();
-      if (local) return Resultado(true, '${r['mensagem']}');
-      return Resultado(
-          true,
-          'Débito feito na conta $origem. O crédito vai pelo RabbitMQ para a agência ${Ambiente.agenciaDe(destino)}, '
-          'que confere a conta $destino (se ela não existir, o valor fica retido: limitação conhecida do Sprint 2).');
+      // Sprint 4: 200 só vem com o COMMIT do 2PC (débito e crédito aplicados).
+      final tx = r['txId'] is String ? ' (txId ${(r['txId'] as String).substring(0, 8)})' : '';
+      return Resultado(true, '${r['mensagem'] ?? 'Transferência concluída.'}$tx');
     } on ApiErro catch (e) {
-      if (e.talvezEnviado) {
+      if (e.talvezEnviado || e.resultadoIncerto) {
+        // Sem resposta, ou resultado incerto: a próxima tentativa usa a MESMA
+        // chave, para não virar uma segunda transferência.
         _chavesSemResposta[operacao] = chave;
       } else {
         _chavesSemResposta.remove(operacao);

@@ -74,7 +74,8 @@ class _ContaPageState extends State<ContaPage> {
         title: const Text('Confirmar transferência'),
         content: Text('${reais(v.valor!)} da conta ${widget.idConta} para a conta $destino '
             '(agência ${Ambiente.agenciaDe(destino)}).\n\n'
-            '${local ? 'Mesma agência: o crédito é na hora.' : 'Outra agência: o crédito chega pelo RabbitMQ.'}'),
+            '${local ? 'Mesma agência.' : 'Outra agência.'} A líder coordena a transferência (2PC): '
+            'o débito e o crédito acontecem juntos, ou nenhum dos dois.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           Semantics(
@@ -229,7 +230,8 @@ class _ContaPageState extends State<ContaPage> {
             ),
           const SizedBox(height: 16),
           Text('Transferência', style: Theme.of(context).textTheme.titleMedium),
-          const Text('Para qualquer conta, de qualquer agência. Entre agências, o crédito chega pelo RabbitMQ.'),
+          const Text('Para qualquer conta, de qualquer agência. A líder coordena (2PC): débito e crédito '
+              'acontecem juntos, ou nenhum dos dois.'),
           Semantics(
             identifier: 'transf-destino',
             child: TextField(

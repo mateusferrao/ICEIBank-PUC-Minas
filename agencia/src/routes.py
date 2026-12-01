@@ -47,4 +47,6 @@ def registrar_rotas(app: FastAPI) -> None:
     # Rotas internas do 2PC (Sprint 4): só com o x-token-interno.
     app.add_api_route("/2pc/preparar", protocolo_controller.preparar, methods=["POST"])
     app.add_api_route("/2pc/decidir", protocolo_controller.decidir, methods=["POST"])
+    app.add_api_route("/2pc/status/{txId}", protocolo_controller.status, methods=["GET"])
+    app.add_api_route("/2pc/coordenar", transferencias_controller.coordenar_a_requisicao, methods=["POST"])
     app.add_api_route("/2pc/transacoes", protocolo_controller.transacoes, methods=["GET"])

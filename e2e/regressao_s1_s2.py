@@ -7,15 +7,14 @@ Cobre o que o projeto já entregava e precisa continuar funcionando no Sprint 3:
 - partição (400);
 - duplicidade (409);
 - depósito, saque e saldo insuficiente;
-- transferência local, incluindo estorno quando o destino não existe;
-- transferência entre agências pelo RabbitMQ;
-- idempotência local e entre agências;
+- transferência local e entre agências (Sprint 4: pelo 2PC, coordenada pela líder);
+- idempotência local e entre agências (a mesma chave é a mesma transação);
 - origem igual ao destino;
 - extrato com vetor;
-- destino fora do ar (mensagem retida);
-- DLQ depois de 3 tentativas;
+- destino fora do ar e destino inexistente: ABORT, sem débito (no Sprint 2: mensagem
+  retida e DLQ, com o débito perdido);
 - relógio reconstruído do log;
-- mesclar_logs.py e ver_filas.py.
+- mesclar_logs.py.
 
 No fim, confere o saldo de todas as contas contra as operações feitas.
 
@@ -43,7 +42,6 @@ from cluster import AGENCIA, PYTHON, RABBITMQ_URL, RAIZ, Cluster, Relatorio, esp
 
 sys.path.insert(0, str(AGENCIA))
 from src.config import JWT_SECRET  # noqa: E402  (o mesmo segredo que as agências usam)
-from src.controllers.transferencias_controller import _id_mensagem  # noqa: E402
 
 
 def login(i: int, usuario: str, senha: str) -> str:
@@ -154,88 +152,83 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     r = httpx.post(f"{url(0)}/contas/0/depositar", json={"valor": -5}, headers=h(ana))
     rel.checar("depósito negativo -> 422", r.status_code == 422)
 
-    # --- transferências locais ----------------------------------------------
+    # --- transferências (Sprint 4: todas pelo 2PC, coordenadas pela líder 2) --------
     chave_local = str(uuid.uuid4())
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 20},
-                   headers=h(ana, **{"Idempotency-Key": chave_local}))
-    rel.checar("transferência local 0->3 (mesma agência)", "mesma agência" in r.json().get("mensagem", ""), r.text)
+                   headers=h(ana, **{"Idempotency-Key": chave_local}), timeout=30)
+    rel.checar("transferência local 0->3 (mesma agência) pelo 2PC: COMMIT",
+               r.status_code == 200 and r.json().get("resultado") == "COMMIT", r.text[:200])
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 20},
-                   headers=h(ana, **{"Idempotency-Key": chave_local}))
+                   headers=h(ana, **{"Idempotency-Key": chave_local}), timeout=30)
     rel.checar("reenvio da transferência local com a mesma chave não transfere de novo",
                saldo(0, 0, ana) == 104.7 and saldo(0, 3, ana) == 70, f"{saldo(0, 0, ana)} / {saldo(0, 3, ana)}")
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 9, "valor": 5}, headers=h(ana))
-    debitos = [e for e in eventos(0) if e["tipo"] == "TRANSFERENCIA_DEBITO" and e["detalhes"]["idDestino"] == 9]
-    rel.checar("destino local inexistente -> 404 sem débito (Sprint 3: conferido antes de debitar; "
-               "no Sprint 2 havia débito + estorno)",
-               r.status_code == 404 and saldo(0, 0, ana) == 104.7 and not debitos)
-    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 9999}, headers=h(ana))
-    rel.checar("transferência acima do saldo -> 400", r.status_code == 400)
+    rel.checar("destino local inexistente -> 404 antes de abrir a transação, sem débito",
+               r.status_code == 404 and saldo(0, 0, ana) == 104.7)
+    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 9999}, headers=h(ana),
+                   timeout=30)
+    rel.checar("transferência acima do saldo -> 422 ABORT com o motivo (era 400 até o Sprint 3)",
+               r.status_code == 422 and "Saldo insuficiente" in r.json().get("detail", ""), r.text[:200])
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 0, "valor": 1}, headers=h(ana))
     rel.checar("origem == destino -> 400", r.status_code == 400)
 
     # --- transferência entre agências ----------------------------------------
     chave = str(uuid.uuid4())
     r1 = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 30},
-                    headers=h(ana, **{"Idempotency-Key": chave}))
-    rel.checar("transferência 0->1 entre agências publicada (200)", r1.status_code == 200,
-               r1.json().get("mensagem", ""))
-    esperou(rel, "crédito assíncrono aplicado: conta 1 = 40", lambda: saldo(1, 1, bruno) == 40)
-    r2 = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 30},
-                    headers=h(ana, **{"Idempotency-Key": chave}))
-    time.sleep(1)
-    rel.checar("reenvio com a mesma Idempotency-Key devolve a mesma resposta e não debita de novo",
-               r2.json() == r1.json() and saldo(0, 0, ana) == 74.7 and saldo(1, 1, bruno) == 40)
-    # Sprint 3: o messageId é derivado da chave e do usuário (a mesma chave usada
-    # por duas pessoas não colide no consumidor).
-    mid = _id_mensagem("ana", chave)
-    debito = next(e for e in eventos(0) if e["tipo"] == "TRANSFERENCIA_DEBITO" and e["detalhes"]["messageId"] == mid)
-    credito = next((e for e in eventos(1) if e["tipo"] == "TRANSFERENCIA_CREDITO_REMOTO"), None)
-    rel.checar("vetor do crédito na agência 1 é posterior ao do débito na agência 0 (causalidade)",
-               credito is not None and all(a <= b for a, b in zip(debito["timestampVetorial"], credito["timestampVetorial"])),
-               f"débito {debito['timestampVetorial']} -> crédito {credito and credito['timestampVetorial']}")
+                    headers=h(ana, **{"Idempotency-Key": chave}), timeout=30)
+    rel.checar("transferência 0->1 entre agências: 200 COMMIT, crédito já aplicado na resposta (conta 1 = 40)",
+               r1.status_code == 200 and saldo(1, 1, bruno) == 40, r1.text[:200])
+    r2 = httpx.post(f"{url(1)}/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 30},
+                    headers=h(ana, **{"Idempotency-Key": chave}), timeout=30)
+    rel.checar("reenvio com a mesma Idempotency-Key (por outra agência) é a mesma transação e não debita de novo",
+               r2.json().get("txId") == r1.json().get("txId") and saldo(0, 0, ana) == 74.7 and saldo(1, 1, bruno) == 40)
+    tx = r1.json()["txId"]
+    decisao = next(e for e in eventos(2) if e["tipo"] == "2PC_DECISAO_COMMIT" and e["detalhes"]["txId"] == tx)
+    credito = next((e for e in eventos(1) if e["tipo"] == "2PC_COMMIT_APLICADO" and e["detalhes"]["txId"] == tx), None)
+    rel.checar("vetor do crédito aplicado na agência 1 é posterior ao da decisão na líder 2 (causalidade)",
+               credito is not None and all(a <= b for a, b in zip(decisao["timestampVetorial"], credito["timestampVetorial"])),
+               f"decisão {decisao['timestampVetorial']} -> crédito {credito and credito['timestampVetorial']}")
 
     ext = httpx.get(f"{url(0)}/contas/0/extrato", headers=h(ana)).json()["eventos"]
-    rel.checar("extrato da conta 0 traz eventos com timestampVetorial",
-               len(ext) >= 5 and all(len(e["timestampVetorial"]) == 3 for e in ext), f"{len(ext)} eventos")
+    rel.checar("extrato da conta 0 traz eventos com timestampVetorial (inclusive os do 2PC)",
+               len(ext) >= 5 and all(len(e["timestampVetorial"]) == 3 for e in ext)
+               and any(e["tipo"] == "2PC_COMMIT_APLICADO" for e in ext), f"{len(ext)} eventos")
 
-    # --- destino fora do ar: mensagem retida --------------------------------
+    # --- destino fora do ar: ABORT por timeout (antes: mensagem retida no broker) -----
     vetor_antes = httpx.get(f"{url(1)}/health").json()["vetor"]
     c.derrubar(1)
-    # Sprint 4: as contas sobrevivem ao reinício (estado em disco). A conta ausente
-    # da DLQ passa a ser a 7, que nunca existiu (antes era a 4, que sumia da memória).
-    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 7, "valor": 5}, headers=h(ana))
-    rel.checar("agência 1 fora do ar: transferência 0->7 ainda responde 200", r.status_code == 200)
-    linha = linha_fila("fila-agencia-1", "1")
-    rel.checar("ver_filas.py mostra 1 mensagem retida em fila-agencia-1", linha.split()[1:2] == ["1"], linha.strip())
-
-    # --- volta (a conta 7 não existe) -> 3 tentativas -> DLQ ----------------
+    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 5}, headers=h(ana),
+                   timeout=30)
+    rel.checar("agência 1 fora do ar: transferência 0->1 aborta (422, a agência 1 não votou) e nada é debitado",
+               r.status_code == 422 and saldo(0, 0, ana) == 74.7, r.text[:200])
     c.subir(1)
     vetor_depois = httpx.get(f"{url(1)}/health").json()["vetor"]
-    rel.checar("agência 1 reiniciada reconstrói o relógio do log (vetor não volta a zero)",
+    rel.checar("agência 1 reiniciada reconstrói o relógio (vetor não volta a zero)",
                all(b >= a for a, b in zip(vetor_antes, vetor_depois)), f"{vetor_antes} -> {vetor_depois}")
-    esperou(rel, "agência 1 volta, a conta 7 não existe e a mensagem vai para a DLQ",
-            lambda: any(e["tipo"] == "CREDITO_REMOTO_DLQ" for e in eventos(1)), timeout=15)
-    tentativas = [e for e in eventos(1) if e["tipo"] == "CREDITO_REMOTO_FALHOU"]
-    rel.checar("3 tentativas (CREDITO_REMOTO_FALHOU) antes da DLQ", len(tentativas) == 3, str(len(tentativas)))
-    linha = linha_fila("fila-agencia-1.dlq", "1")
-    rel.checar("fila-agencia-1.dlq com 1 mensagem", linha.split()[1:2] == ["1"], linha.strip())
+
+    # --- destino inexistente em outra agência: ABORT (antes: débito perdido na DLQ) ---
+    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 7, "valor": 5}, headers=h(ana),
+                   timeout=30)
+    rel.checar("0->7 (conta inexistente na agência 1): 422 CONTA_INEXISTENTE e o débito NÃO acontece "
+               "(no Sprint 2 o débito ia e o crédito parava na DLQ)",
+               r.status_code == 422 and "CONTA_INEXISTENTE" in r.json().get("codigos", []) and saldo(0, 0, ana) == 74.7,
+               r.text[:200])
 
     # --- mesclar_logs -------------------------------------------------------
     m = subprocess.run([str(PYTHON), "mesclar_logs.py"], cwd=AGENCIA, capture_output=True, text=True)
     causais = re.search(r"Pares CAUSAIS .*\((\d+)\)", m.stdout)
     concorrentes = re.search(r"Pares de eventos CONCORRENTES .*\((\d+)\)", m.stdout)
-    rel.checar("mesclar_logs.py: 1 par causal débito->crédito (o 0->1; o 0->7 foi para a DLQ) com o messageId certo",
-               m.returncode == 0 and causais and causais.group(1) == "1" and mid in m.stdout,
+    rel.checar("mesclar_logs.py: pares causais decisão -> aplicação do 2PC, incluindo o txId da 0->1",
+               m.returncode == 0 and causais and int(causais.group(1)) >= 2 and tx in m.stdout,
                causais.group(0) if causais else m.stderr[-200:])
     rel.checar("mesclar_logs.py lista a seção de pares concorrentes", bool(concorrentes),
                concorrentes.group(0) if concorrentes else "")
 
     # --- conciliação final de saldos ------------------------------------------
     finais = {0: saldo(0, 0, ana), 3: saldo(0, 3, ana), 1: saldo(1, 1, bruno), 4: saldo(1, 4, bruno)}
-    rel.checar("conciliação: conta 0 = 100+25-0,1-0,2-20-30-5 = 69,70 (o débito do 0->7 não volta: dívida do Sprint 2, "
-               "resolvida pelo 2PC na Fase 3); conta 3 = 50+20 = 70; conta 1 = 10+30 = 40 e conta 4 = 0, mantidas "
-               "depois do reinício da agência 1 (estado em disco, Sprint 4)",
-               finais == {0: 69.7, 3: 70.0, 1: 40.0, 4: 0.0}, str(finais))
+    rel.checar("conciliação: conta 0 = 100+25-0,1-0,2-20-30 = 74,70 (nenhum débito perdido: o 2PC abortou os casos "
+               "que no Sprint 2 perdiam dinheiro); conta 3 = 50+20 = 70; conta 1 = 10+30 = 40; conta 4 = 0",
+               finais == {0: 74.7, 3: 70.0, 1: 40.0, 4: 0.0}, str(finais))
 
 
 def main(caminho_relatorio: str | None) -> int:

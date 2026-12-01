@@ -1,0 +1,310 @@
+"""Papel de COORDENADOR no 2PC (Sprint 4, Parte C, seção 7).
+
+Quem coordena cada transferência é a líder eleita pelo Bully. Pontos críticos:
+- a coordenação é GRAVADA como PREPARANDO antes do primeiro "preparar";
+- votos em paralelo, com 2 s de prazo: sem resposta conta como NAO;
+- COMMIT só se todos votaram SIM; a decisão é gravada ANTES de ser comunicada
+  (o "ponto sem volta");
+- a decisão é entregue a todos; quem estiver fora recebe de novo a cada 3 s
+  (reentrega) até confirmar;
+- recuperar(), ao subir: o que estava PREPARANDO vira ABORT ("aborto presumido");
+- status de uma transação desconhecida: ABORT; em votação: EM_ANDAMENTO.
+
+Além do código de referência (DECISOES):
+- o txId vem da Idempotency-Key do cliente (o mesmo pedido repetido é a mesma
+  transação) e a coordenação guarda a "impressão" do pedido;
+- depois de gravar a decisão, faz UMA tentativa curta de entrega e responde; o
+  resto fica com a reentrega (regra T20);
+- junto com a decisão, no mesmo salvar(), vai o evento do comprovante para a
+  nuvem (outbox, Partes F e funcionalidade adicional).
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Callable
+
+import httpx
+
+from .. import config
+from ..models import centavos_para_reais, reais_para_centavos
+from .falhas import falhar
+
+PREPARANDO = "PREPARANDO"
+DECIDIDA = "DECIDIDA"
+CONCLUIDA = "CONCLUIDA"
+
+TIMEOUT_VOTO_S = float(os.environ.get("COORDENADOR_TIMEOUT_S", "2"))
+INTERVALO_REENTREGA_S = float(os.environ.get("COORDENADOR_REENTREGA_S", "3"))
+# Respostas 409 do participante que são definitivas: insistir não muda nada.
+_RECUSAS_DEFINITIVAS = ("TRANSACAO_DESCONHECIDA", "VINCULADA_A_OUTRO_COORDENADOR", "DECISAO_CONFLITANTE")
+
+
+def derivar_tx_id(usuario: str, espaco: str, chave: str | None) -> str:
+    """txId da transação. Com Idempotency-Key, é sempre o mesmo para o mesmo
+    usuário e a mesma chave (um reenvio é a MESMA transação); sem chave, é novo.
+    `espaco` separa /transferencias ("tr") e /sincronizar ("sync")."""
+    if chave is None:
+        return str(uuid.uuid4())
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"iceibank:tx:{espaco}:{usuario}:{chave}"))
+
+
+class Coordenador:
+    def __init__(self, estado, *, criar_cliente: Callable[[], httpx.AsyncClient] | None = None,
+                 timeout: float = TIMEOUT_VOTO_S, intervalo_reentrega: float = INTERVALO_REENTREGA_S) -> None:
+        self.estado = estado
+        self.timeout = timeout
+        self.intervalo_reentrega = intervalo_reentrega
+        self._criar_cliente = criar_cliente or (lambda: httpx.AsyncClient(trust_env=False))
+        self._cliente: httpx.AsyncClient | None = None
+        self._tarefa: asyncio.Task | None = None
+        self._reentregando = False
+        self.eventos_nuvem = None  # Parte F: publica o comprovante (melhor esforço / outbox)
+
+    # ------------------------------------------------------------- ajudantes
+    @property
+    def _coordenacoes(self) -> dict[str, dict]:
+        return self.estado.duravel.coordenacoes
+
+    @property
+    def id(self) -> int:
+        return self.estado.id_agencia
+
+    def _cabecalho(self) -> dict:
+        return {"x-token-interno": config.token_interno()}
+
+    @property
+    def cliente(self) -> httpx.AsyncClient:
+        """Cliente HTTP para as outras agências (criado no primeiro uso)."""
+        if self._cliente is None:
+            self._cliente = self._criar_cliente()
+        return self._cliente
+
+    def votacao_aberta(self) -> bool:
+        """Há alguma transação em votação (PREPARANDO)? A renúncia da líder espera."""
+        return any(c["estado"] == PREPARANDO for c in self._coordenacoes.values())
+
+    def resumo(self, coord: dict) -> dict:
+        nao = [p for p in coord["participantes"] if p.get("voto") != "SIM"]
+        if any(p.get("codigo") != "JA_ABORTADA" for p in nao):
+            # Na mesma agência, o NAO de uma operação faz a outra votar NAO como
+            # "já abortada": para o cliente, só o motivo de verdade interessa.
+            nao = [p for p in nao if p.get("codigo") != "JA_ABORTADA"]
+        return {
+            "txId": coord["txId"],
+            "resultado": coord["decisao"],
+            "motivos": [p.get("motivo") for p in nao if p.get("motivo")],
+            "codigos": [p.get("codigo") for p in nao if p.get("codigo")],
+            "pendentesDeConfirmacao": [p["agencia"] for p in coord["participantes"] if not p.get("confirmou")],
+            "coordenador": self.id,
+        }
+
+    # ------------------------------------------------------------- coordenar
+    async def coordenar(self, *, tx_id: str, id_origem: int, id_destino: int, valor: float,
+                        usuario: str | None, vetor_esperado: list[int] | None = None) -> tuple[int, dict]:
+        """Conduz a transação inteira. Devolve (status HTTP, corpo)."""
+        estado = self.estado
+        centavos = reais_para_centavos(valor)
+        impressao = [usuario, id_origem, id_destino, centavos]
+        existente = self._coordenacoes.get(tx_id)
+        if existente is not None:
+            if existente.get("impressao") != impressao:
+                return 422, {"detail": "Esta Idempotency-Key já foi usada para outra transferência.",
+                             "codigo": "CHAVE_REUTILIZADA"}
+            if existente["estado"] == PREPARANDO:
+                return 409, {"detail": "Transferência com esta chave ainda em votação.", "codigo": "EM_ANDAMENTO",
+                             "txId": tx_id}
+            if existente.get("coordenadaPor") is not None:
+                return 409, self._de_outra(existente)
+            return self._status_http(existente), self.resumo(existente)
+
+        valor = centavos_para_reais(centavos)
+        vetor = estado.relogio.evento_local()
+        coord = {
+            "txId": tx_id, "estado": PREPARANDO, "decisao": None, "impressao": impressao, "usuario": usuario,
+            "idOrigem": id_origem, "idDestino": id_destino, "valor": valor, "criadaEm": time.time(), "vetor": vetor,
+            "participantes": [
+                {"agencia": config.agencia_responsavel(id_origem),
+                 "operacao": {"tipo": "DEBITO", "idConta": id_origem, "valor": valor},
+                 "voto": None, "motivo": None, "codigo": None, "confirmou": False},
+                {"agencia": config.agencia_responsavel(id_destino),
+                 "operacao": {"tipo": "CREDITO", "idConta": id_destino, "valor": valor},
+                 "voto": None, "motivo": None, "codigo": None, "confirmou": False},
+            ],
+        }
+        self._coordenacoes[tx_id] = coord
+        estado.duravel.salvar()  # gravada ANTES do primeiro "preparar"
+        estado.registro.registrar("2PC_INICIO", vetor, {"txId": tx_id, "idOrigem": id_origem,
+                                                        "idDestino": id_destino, "valor": valor})
+
+        # FASE 1: votação, em paralelo
+        await asyncio.gather(*(self._pedir_voto(coord, p, vetor_esperado) for p in coord["participantes"]))
+        falhar("coordenador-antes-de-decidir", self.id)
+
+        # DECISÃO: COMMIT só se todos votaram SIM. Gravar é o ponto sem volta.
+        self._decidir(coord, "COMMIT" if all(p["voto"] == "SIM" for p in coord["participantes"]) else "ABORT")
+        falhar("coordenador-apos-decidir", self.id)
+
+        # FASE 2: uma tentativa curta de entrega; o resto fica com a reentrega.
+        await self._entregar(coord)
+        if any(p.get("codigo") == "VINCULADA_A_OUTRO_COORDENADOR" for p in coord["participantes"]):
+            # Outra agência (uma líder anterior) é quem coordena esta transação. O
+            # ABORT daqui só vale para o que estava ligado a esta agência; para o
+            # cliente, o resultado é o da outra coordenadora.
+            coord["coordenadaPor"] = next((p.get("coordenadorDaTransacao") for p in coord["participantes"]
+                                           if p.get("coordenadorDaTransacao") is not None), None)
+            estado.duravel.salvar()
+            return 409, self._de_outra(coord)
+        return self._status_http(coord), self.resumo(coord)
+
+    @staticmethod
+    def _de_outra(coord: dict) -> dict:
+        return {"detail": "Esta transferência está sendo coordenada por outra agência.", "codigo": "EM_ANDAMENTO",
+                "txId": coord["txId"], "coordenadorDaTransacao": coord.get("coordenadaPor")}
+
+    @staticmethod
+    def _status_http(coord: dict) -> int:
+        return 200 if coord["decisao"] == "COMMIT" else 422
+
+    def _decidir(self, coord: dict, decisao: str, presumido: bool = False) -> None:
+        estado = self.estado
+        vetor = estado.relogio.evento_local()
+        coord.update(decisao=decisao, estado=DECIDIDA, vetorDecisao=vetor, decididaEm=time.time())
+        # Outbox: o evento do comprovante vai no MESMO salvar() da decisão.
+        estado.duravel.outbox[coord["txId"]] = {"txId": coord["txId"], "estado": "PENDENTE", "tentativas": 0,
+                                               "evento": self.evento_comprovante(coord)}
+        estado.duravel.salvar()
+        tipo = "2PC_ABORTO_PRESUMIDO" if presumido else f"2PC_DECISAO_{decisao}"
+        estado.registro.registrar(tipo, vetor, {"txId": coord["txId"], "idOrigem": coord["idOrigem"],
+                                                "idDestino": coord["idDestino"], "valor": coord["valor"],
+                                                "decisao": decisao})
+
+    def evento_comprovante(self, coord: dict) -> dict:
+        """O que vai para a nuvem (seção 10.3), com o valor em reais."""
+        return {"txId": coord["txId"], "resultado": coord["decisao"], "idOrigem": coord["idOrigem"],
+                "idDestino": coord["idDestino"], "valor": coord["valor"], "coordenador": self.id,
+                "decididaEm": datetime.now(timezone.utc).isoformat()}
+
+    async def _pedir_voto(self, coord: dict, p: dict, vetor_esperado) -> None:
+        estado = self.estado
+        tx_id = coord["txId"]
+        vetor = estado.relogio.ao_enviar()
+        estado.registro.registrar("2PC_PREPARAR_ENVIADO", vetor, {"txId": tx_id, "para": p["agencia"],
+                                                                   "operacao": p["operacao"]})
+        corpo = {"txId": tx_id, "operacao": p["operacao"], "coordenador": self.id, "vetorEnvio": vetor}
+        if p["operacao"]["tipo"] == "DEBITO":
+            corpo["usuario"] = coord.get("usuario")
+            if vetor_esperado is not None:
+                corpo["vetorEsperado"] = vetor_esperado
+        try:
+            async with asyncio.timeout(self.timeout):
+                r = await self.cliente.post(f"{config.url_agencia(p['agencia'])}/2pc/preparar", json=corpo,
+                                            headers=self._cabecalho(), timeout=self.timeout)
+            dados = r.json()
+            if r.status_code != 200 or dados.get("voto") not in ("SIM", "NAO"):
+                raise ValueError(f"resposta {r.status_code}")
+            if dados.get("vetorEnvio"):
+                estado.relogio.ao_receber(dados["vetorEnvio"])
+            p.update(voto=dados["voto"], motivo=dados.get("motivo"), codigo=dados.get("codigo"))
+            if dados.get("coordenadorDaTransacao") is not None:
+                p["coordenadorDaTransacao"] = dados["coordenadorDaTransacao"]
+        except (httpx.HTTPError, asyncio.TimeoutError, ValueError, AttributeError):
+            # Sem resposta dentro do prazo conta como NAO.
+            p.update(voto="NAO", motivo=f"A agência {p['agencia']} não respondeu a tempo.", codigo="NAO_RESPONDEU")
+            estado.registro.registrar("2PC_VOTO_TIMEOUT", estado.relogio.evento_local(),
+                                      {"txId": tx_id, "agencia": p["agencia"]})
+
+    # ------------------------------------------------------------- entregar
+    async def _entregar(self, coord: dict) -> None:
+        pendentes = [p for p in coord["participantes"] if not p.get("confirmou")]
+        if not pendentes:
+            return
+        await asyncio.gather(*(self._entregar_a(coord, p) for p in pendentes))
+        if all(p.get("confirmou") for p in coord["participantes"]) and coord["estado"] == DECIDIDA:
+            coord["estado"] = CONCLUIDA
+            vetor = self.estado.relogio.evento_local()
+            self.estado.duravel.salvar()
+            self.estado.registro.registrar("2PC_CONCLUIDA", vetor, {"txId": coord["txId"], "decisao": coord["decisao"]})
+        else:
+            self.estado.duravel.salvar()  # guarda quem já confirmou
+
+    async def _entregar_a(self, coord: dict, p: dict) -> None:
+        estado = self.estado
+        vetor = estado.relogio.ao_enviar()
+        estado.registro.registrar("2PC_DECISAO_ENVIADA", vetor, {"txId": coord["txId"], "para": p["agencia"],
+                                                                  "decisao": coord["decisao"]})
+        corpo = {"txId": coord["txId"], "decisao": coord["decisao"], "coordenador": self.id, "vetorEnvio": vetor}
+        try:
+            async with asyncio.timeout(self.timeout):
+                r = await self.cliente.post(f"{config.url_agencia(p['agencia'])}/2pc/decidir", json=corpo,
+                                            headers=self._cabecalho(), timeout=self.timeout)
+            dados = r.json() if r.content else {}
+        except (httpx.HTTPError, asyncio.TimeoutError, ValueError):
+            return  # participante fora do ar: a reentrega tenta de novo
+        if isinstance(dados, dict) and dados.get("vetorEnvio"):
+            estado.relogio.ao_receber(dados["vetorEnvio"])
+        if r.status_code == 200:
+            p["confirmou"] = True
+        elif r.status_code == 409 and isinstance(dados, dict) and dados.get("codigo") in _RECUSAS_DEFINITIVAS:
+            # Recusa definitiva: insistir não muda nada. Fica registrada e encerra.
+            p["confirmou"] = True
+            p["recusa"] = dados.get("codigo")
+            estado.registro.registrar("2PC_ENTREGA_RECUSADA", estado.relogio.evento_local(),
+                                      {"txId": coord["txId"], "para": p["agencia"], "codigo": dados.get("codigo")})
+
+    async def reentregar_pendentes(self) -> None:
+        if self._reentregando:
+            return
+        self._reentregando = True
+        try:
+            for coord in list(self._coordenacoes.values()):
+                if coord["estado"] == DECIDIDA:
+                    await self._entregar(coord)
+        finally:
+            self._reentregando = False
+
+    # ------------------------------------------------------- recuperar / status
+    def recuperar(self) -> int:
+        """Ao subir, ANTES de aceitar requisições: o que estava em votação quando a
+        agência caiu nunca teve decisão; por segurança, ABORT (aborto presumido)."""
+        n = 0
+        for coord in list(self._coordenacoes.values()):
+            if coord["estado"] == PREPARANDO:
+                self._decidir(coord, "ABORT", presumido=True)
+                n += 1
+        return n
+
+    def status_de(self, tx_id: str) -> dict:
+        """Resposta à pergunta de um participante em dúvida: "qual foi a decisão?"."""
+        coord = self._coordenacoes.get(tx_id)
+        if coord is None:
+            return {"txId": tx_id, "decisao": "ABORT", "observacao": "transação desconhecida (aborto presumido)"}
+        if coord["decisao"] is None:
+            return {"txId": tx_id, "decisao": "EM_ANDAMENTO"}
+        return {"txId": tx_id, "decisao": coord["decisao"], "estado": coord["estado"]}
+
+    # ------------------------------------------------------------- ciclo de vida
+    async def _laco(self) -> None:
+        while True:
+            await asyncio.sleep(self.intervalo_reentrega)
+            try:
+                await self.reentregar_pendentes()
+            except Exception as erro:  # noqa: BLE001 - o laço não pode morrer
+                print(f"[Agência {self.id}] erro na reentrega: {type(erro).__name__}", flush=True)
+
+    async def iniciar(self) -> None:
+        self._tarefa = asyncio.create_task(self._laco())
+
+    async def parar(self) -> None:
+        if self._tarefa is not None:
+            self._tarefa.cancel()
+            try:
+                await self._tarefa
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        if self._cliente is not None:
+            await self._cliente.aclose()
+            self._cliente = None

@@ -275,8 +275,10 @@ class Participante:
         """Votou SIM e a decisão não chegou: pergunta à coordenadora GRAVADA na
         transação (nunca à líder atual), até ter COMMIT ou ABORT. Só pergunta depois
         de `idade_minima` desde o voto; as consultas são feitas em paralelo."""
-        if self._resolvendo or self._cliente is None:
+        if self._resolvendo:
             return
+        if self._cliente is None:
+            self._cliente = self._criar_cliente()
         self._resolvendo = True
         try:
             agora = time.time()
@@ -326,7 +328,6 @@ class Participante:
             await asyncio.sleep(self.intervalo)
 
     async def iniciar(self) -> None:
-        self._cliente = self._criar_cliente()
         self._tarefa = asyncio.create_task(self._laco())
 
     async def parar(self) -> None:
@@ -338,3 +339,4 @@ class Participante:
                 pass
         if self._cliente is not None:
             await self._cliente.aclose()
+            self._cliente = None

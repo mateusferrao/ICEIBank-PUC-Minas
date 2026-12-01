@@ -11,7 +11,6 @@ from src import config
 from src.main import criar_app
 from src.services import falhas
 from tests.conftest import autenticar
-from tests.fakes import FakeBroker, FakeBus
 
 H = {"x-token-interno": config.token_interno()}
 
@@ -24,7 +23,7 @@ def pasta(tmp_path, monkeypatch):
 
 
 def _app(id_agencia=0, opcoes_2pc=None):
-    c = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(FakeBus()), bully=False,
+    c = TestClient(criar_app(id_agencia=id_agencia, bully=False,
                              opcoes_2pc=opcoes_2pc))
     return autenticar(c, "ana", "senha-ana")
 

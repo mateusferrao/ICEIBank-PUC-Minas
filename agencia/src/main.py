@@ -31,20 +31,19 @@ from .respostas import JSONResponseUTF8
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 from . import config  # noqa: E402
-from .controllers.creditos_consumer import criar_handler
 from .routes import registrar_rotas
 from .services.armazenamento import EstadoDuravel
 from .services.conta_repository import ContaRepository
 from .services.event_log import RegistroEventos
 from .services.idempotencia import Idempotencia
 from .services.bully import TIPOS_BULLY, ServicoBully
-from .services.mensageria import broker_padrao
+from .services.coordenador import Coordenador
 from .services.participante import Participante
 from .services.vetorial import RelogioVetorial
 
 
 
-def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | dict = True,
+def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
               opcoes_2pc: dict | None = None) -> FastAPI:
     """`bully`: True liga a eleição de líder com os valores padrão (3 s / 1 s);
     False desliga (testes dos Sprints 1 e 2, que não querem HTTP entre agências);
@@ -68,11 +67,15 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # Conecta ao broker e começa a consumir a fila desta agência.
-        await _app.state.broker.iniciar(id_agencia, _app.state.handler_credito)
-        # 2PC: o participante começa a perguntar pelas transações em dúvida.
+        # 2PC: recuperação ANTES de aceitar requisições (seção 5.8): o que estava em
+        # votação quando a agência caiu vira ABORT (aborto presumido). Depois, a
+        # reentrega das decisões e a resolução de dúvida rodam em segundo plano.
+        abortadas = _app.state.coordenador.recuperar()
+        if abortadas:
+            print(f"[Agência {id_agencia}] recuperação: {abortadas} transação(ões) com aborto presumido", flush=True)
+        await _app.state.coordenador.iniciar()
         await _app.state.participante.iniciar()
-        # Bully depois do broker: a eleição inicial e o heartbeat ficam agendados
+        # Bully depois do 2PC: a eleição inicial e o heartbeat ficam agendados
         # e começam quando a porta já estiver aberta (ver ServicoBully._subida).
         if _app.state.bully is not None:
             await _app.state.bully.iniciar()
@@ -81,7 +84,7 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
         if _app.state.bully is not None:
             await _app.state.bully.parar()
         await _app.state.participante.parar()
-        await _app.state.broker.fechar()
+        await _app.state.coordenador.parar()
 
     # charset=utf-8 explícito: o Windows PowerShell 5.1 (o do roteiro) lê JSON sem
     # charset como ISO-8859-1 e mostraria "sincronizaÃ§Ã£o".
@@ -152,14 +155,15 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
             app.state.bully.restaurar_renuncia(renuncias[-1].get("horaParede"), d.get("recusaSegundos", 0))
     app.state.contas = ContaRepository(app.state.duravel.contas)
     app.state.idempotencia = Idempotencia(app.state.duravel.idempotencia)
-    # O broker só conecta no lifespan. A fábrica `criar_broker` existe para os
-    # testes trocarem o RabbitMQ por um broker em memória. Sem RABBITMQ_URL
-    # (docker compose do Sprint 4), a agência sobe sem mensageria.
-    app.state.broker = (criar_broker or broker_padrao)()
-    app.state.handler_credito = criar_handler(app)
+    # Sprint 4 (S4-D5): não há mais RabbitMQ. A transferência entre agências é um
+    # 2PC por HTTP entre as agências (coordenador.py e participante.py).
     # 2PC (Sprint 4). `opcoes_2pc` serve aos testes (cliente HTTP falso, intervalos curtos).
     opcoes_2pc = opcoes_2pc or {}
     app.state.participante = Participante(app.state, **opcoes_2pc.get("participante", {}))
+    app.state.coordenador = Coordenador(app.state, **opcoes_2pc.get("coordenador", {}))
+    if app.state.bully is not None:
+        # Renúncia (S4-D13): recusada enquanto houver transação em votação.
+        app.state.bully.votacao_aberta = app.state.coordenador.votacao_aberta
 
     registrar_rotas(app)
     return app

@@ -91,3 +91,53 @@ A reserva separa as duas coisas:
 - no COMMIT, a reserva vira débito; no ABORT, a reserva é só liberada.
 
 Sem a reserva, duas transferências simultâneas da mesma conta com saldo 100, cada uma de 80, poderiam receber SIM as duas: cada voto olharia o saldo de 100. As duas teriam COMMIT, e a conta ficaria com -60, ou uma delas falharia na fase 2, depois de já ter prometido. Com a reserva, o primeiro SIM tira 80 do disponível e o segundo `preparar` vê só 20 disponíveis e vota NAO (`SALDO_INSUFICIENTE`). O mesmo vale para um saque comum, que respeita o disponível (422).
+
+## Parte C - seção 7.4
+
+**1. Por que o coordenador grava a decisão antes de comunicá-la?**
+
+Porque comunicar é irreversível, e gravar é o que permite cumprir o que foi comunicado. Se a ordem fosse inversa (mandar COMMIT e só depois gravar) e o coordenador caísse entre as duas etapas, um participante poderia já ter aplicado o COMMIT e o outro não. Ao voltar, o coordenador não teria nenhum registro da decisão: a transação estaria em PREPARANDO, e a recuperação faria aborto presumido. Mandaria ABORT para quem ainda não tinha recebido nada, e a transação ficaria metade aplicada (dinheiro criado ou destruído).
+
+Gravando antes, se ele cai logo depois, a decisão está no disco e a reentrega completa a entrega. Foi o que se viu no Docker com `coordenador-apos-decidir` (Parte D, cenário 4) e no teste `test_coordenador_cai_depois_de_decidir_commit_e_entrega_ao_voltar`.
+
+Neste projeto, o evento do comprovante para a nuvem (outbox) também é gravado nesse mesmo `salvar()` da decisão (`coordenador._decidir`).
+
+**2. Por que o aborto presumido é seguro na fase 1, e presumir COMMIT não seria?**
+
+Uma transação que ficou em PREPARANDO nunca teve decisão gravada. Como a decisão só é enviada depois de gravada, nenhum participante pode ter recebido COMMIT, nem aplicado nada. Os que votaram SIM só têm uma **reserva**, e o ABORT apenas a libera. Presumir ABORT não desfaz nada que já aconteceu.
+
+Presumir COMMIT não seria seguro, porque o coordenador caiu antes de saber se **todos** votaram SIM. Um participante pode ter votado NAO, por exemplo por saldo insuficiente ou conta inexistente (e já gravou ABORTADO), ou nem ter recebido o "preparar". Mandar COMMIT obrigaria a aplicar uma operação que o participante disse que não consegue cumprir: crédito numa conta que não existe, ou débito sem saldo.
+
+Este participante, aliás, recusa esse COMMIT com 409 `DECISAO_CONFLITANTE`, porque ele já tinha abortado.
+
+O mesmo raciocínio vale para a consulta de um participante sobre uma transação que o coordenador nem conhece: ABORT (`status_de`).
+
+**3. A mesma agência como coordenadora e participante: há problema?**
+
+Para o protocolo, não. São dois papéis independentes que só compartilham o arquivo de estado. A coordenação fica em `estado.coordenacoes[txId]`, e a participação em `estado.participacoes["txId:tipo"]`. O coordenador chama o participante pela **rota HTTP** `/2pc/preparar`, mesmo quando o participante é ele próprio, como no código de referência. Assim o caminho é um só.
+
+Cada gravação é atômica e inclui as duas partes. Se a agência cai, ela volta e faz as duas coisas:
+- como coordenadora, recupera (aborto presumido ou reentrega);
+- como participante, resolve a dúvida perguntando a si mesma (`/2pc/status`).
+
+O caso extremo é a agência ser coordenadora **e** participar duas vezes: a líder 2 numa transferência entre duas contas dela. A chave `txId:tipo` (DEBITO e CREDITO) separa as duas promessas.
+
+A transferência 0 -> 3, ambas da agência 0, com a líder 2 (`fase3-parte-c.md`, verificação 8), e a 0 -> 1 com entrada pela própria líder (verificação 9) passaram no Docker.
+
+**4. 2PC × Sprint 2: que garantia a mais, que custo?**
+
+**Garantia.** **Atomicidade entre agências**: ou o débito e o crédito acontecem, ou nenhum dos dois.
+
+No Sprint 2, a origem debitava e publicava; se o destino não existisse ou a agência caísse no meio, o dinheiro sumia. Na regressão do Sprint 2 (`fase1-regressao-s1-s2.md`), a conta 0 terminou com 69,70: o débito de 5 para uma conta inexistente foi para a DLQ e não voltou.
+
+Com o 2PC, o mesmo caso dá 422 `CONTA_INEXISTENTE` sem débito (`fase3-parte-c.md`, verificação 4; `fase3-regressao-s1-s2.md`, conciliação 74,70). A resposta 200 agora quer dizer "débito **e** crédito aplicados", e não só "o broker aceitou a mensagem".
+
+**Custos:**
+- **Latência.** São duas rodadas de mensagens síncronas, votar e decidir, mais o encaminhamento até a líder e um `fsync` em cada passo. O cliente espera tudo isso, em vez de só o débito local. Por isso o app passou a esperar até 20 s.
+- **Disponibilidade:**
+  - sem líder, as transferências param (503 `SEM_LIDER`);
+  - com um participante fora, o ABORT sai em até 2 s, enquanto no Sprint 2 a mensagem esperava na fila e a transferência "dava certo" depois;
+  - com o coordenador fora no meio da transação, as reservas ficam presas (o bloqueio, cenário 5).
+- **Complexidade.** Estado durável, idempotência, recuperação, reentrega e resolução de dúvida.
+
+O RabbitMQ dava desacoplamento e tolerância a um destino fora do ar, com consistência eventual. O 2PC troca isso por consistência forte e disponibilidade menor.

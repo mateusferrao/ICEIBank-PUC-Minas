@@ -53,7 +53,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | A11 | `docker-compose.yml`: 3 agências, volumes nomeados `dados-0/1/2`, `restart: on-failure`, `TOKEN_INTERNO` obrigatório, `FALHA_2PC_N`, variáveis AWS, profile `nuvem` | 5.7 | 1 | [~] `docker-compose.yml` completo; o reinício `on-failure` só é exercitado pelas falhas injetadas da Parte D (Fase 4): `docker compose stop/kill` e SIGTERM não contam como falha |
 | A12 | `.env` (não versionado) e `.env.example` (versionado, sem segredo) | 5.7, 10.6 | 1 | [x] `.env.example` (com o aviso do UTF-16 no PowerShell 5.1); `.env` ignorado |
 | A13 | A agência não sobe sem `AGENCIA_ID` válido ou sem `TOKEN_INTERNO` | 5.8 | 1 | [x] `criar_app` recusa sem `AGENCIA_ID` válido e sem `TOKEN_INTERNO` (ASCII, não vazio); `test_agencia_id_invalido_impede_a_subida`, `test_token_interno_vazio_ou_nao_ascii_impede_a_subida`; `docs/sprint4/e2e/fase1-parte-a.md` #28-29 |
-| A14 | Recuperação (`recuperar()`) antes de aceitar requisições | 5.8 | 3 | [ ] |
+| A14 | Recuperação (`recuperar()`) antes de aceitar requisições | 5.8 | 3 | [x] `main.lifespan` chama `coordenador.recuperar()` antes de servir; `tests/test_coordenador.py` (`test_coordenador_cai_antes_de_decidir_aborto_presumido`) |
 | A15 | Tarefa 5.9: `compose up --build`; conta em cada agência; restart mantém saldo; 401 sem token e 200 com | 5.9 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md`: passos 3 (adaptado: JWT e corpo do projeto), 4 e 5 no PowerShell real; prints EV1-EV3 |
 | A16 | Logs de eventos também no volume (`DATA_DIR`) | 5.7 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #6, #24 |
 
@@ -68,31 +68,31 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | B5 | `preparar` idempotente | 6.2 | 2 | [x] `test_preparar_repetido_nao_reserva_duas_vezes`; `docs/sprint4/e2e/fase2-parte-b.md` |
 | B6 | `decidir`: COMMIT move o dinheiro (débito: saldo e reserva; crédito: saldo), ABORT libera a reserva; idempotente; grava tudo junto | 6.2 | 2 | [x] `Participante.decidir`; `test_tarefa_6_5_commit_duas_vezes_e_abort`; `docs/sprint4/e2e/fase2-parte-b.md` |
 | B7 | `decidir` de transação desconhecida: ABORT ok (com lápide, T6); COMMIT → 409 | 6.2, 6.3 | 2 | [x] `test_abort_de_transacao_desconhecida_grava_lapide`, `test_commit_de_transacao_desconhecida_responde_409`; `docs/sprint4/e2e/fase2-parte-b.md` |
-| B8 | Em dúvida: pergunta ao coordenador (`/2pc/status`) periodicamente; registra `2PC_RESOLVIDA_POR_CONSULTA`; `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR` uma vez | 6.2 | 2 | [~] `resolver_em_duvida`; `test_em_duvida_fica_bloqueado_e_depois_resolve_por_consulta`; no Docker o BLOQUEADA aparece (`docs/sprint4/e2e/fase2-parte-b.md`); a resolução real por consulta depende do `/2pc/status` (Fase 3) |
-| B9 | Rotas internas `/2pc/preparar`, `/2pc/decidir`, `/2pc/status/{txId}`, `/2pc/transacoes` (com `vetor`) | 6.3 | 2 | [~] `/2pc/preparar`, `/2pc/decidir`, `/2pc/transacoes` prontas (`docs/sprint4/e2e/fase2-parte-b.md`); `/2pc/status` vem com o coordenador (Fase 3) |
+| B8 | Em dúvida: pergunta ao coordenador (`/2pc/status`) periodicamente; registra `2PC_RESOLVIDA_POR_CONSULTA`; `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR` uma vez | 6.2 | 2 | [x] `resolver_em_duvida`; `tests/test_coordenador.py`; `docs/sprint4/e2e/fase3-parte-c.md` (tarefa 6.5 com a 2 no ar: `2PC_RESOLVIDA_POR_CONSULTA`) |
+| B9 | Rotas internas `/2pc/preparar`, `/2pc/decidir`, `/2pc/status/{txId}`, `/2pc/transacoes` (com `vetor`) | 6.3 | 2 | [x] `/2pc/preparar`, `/2pc/decidir`, `/2pc/status/{txId}`, `/2pc/transacoes`, `/2pc/coordenar`; `docs/sprint4/e2e/fase3-parte-c.md` |
 | B10 | Bully: COORDENADOR de ID menor recusado (já existe desde o Sprint 3; conferido por teste) | 6.4 | 2 | [x] `docs/sprint4/e2e/fase2-parte-b.md` (a 2 recusa COORDENADOR da 0) |
 | B11 | Bully envia o token interno | 6.4 | 1 | [x] `bully._post`; `docs/sprint4/e2e/fase1-parte-a.md` #26 |
-| B12 | Tarefa 6.5: preparar `teste-1` (reserva visível), COMMIT 2× (idempotente), `teste-2` ABORT (reserva liberada, saldo igual). Feita com a agência 2 parada e também com ela no ar (aborto presumido; ver "Observações sobre o próprio roteiro" em DECISOES) | 6.5 | 2 | [~] `docs/sprint4/e2e/fase2-parte-b.md`: feita no PowerShell com a agência 2 parada; a variante com ela no ar (aborto presumido) é refeita na Fase 3 |
+| B12 | Tarefa 6.5: preparar `teste-1` (reserva visível), COMMIT 2× (idempotente), `teste-2` ABORT (reserva liberada, saldo igual). Feita com a agência 2 parada e também com ela no ar (aborto presumido; ver "Observações sobre o próprio roteiro" em DECISOES) | 6.5 | 2 | [x] `fase2-parte-b.md` (agência 2 parada) e `docs/sprint4/e2e/fase3-parte-c.md` (agência 2 no ar: aborto presumido; o COMMIT manual depois é recusado com 409 `DECISAO_CONFLITANTE`) |
 | B13 | Vínculo com o coordenador (T1) | DECISOES | 2 | [x] `test_vinculo_com_o_coordenador`; `docs/sprint4/e2e/fase2-parte-b.md` |
 
 ## C - Coordenador e nova transferência (seção 7)
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| C1 | Grava PREPARANDO antes de pedir votos; votos em paralelo; timeout de 2 s = NAO | 7.1 | 3 | [ ] |
-| C2 | Decisão gravada antes de comunicar (ponto sem volta); COMMIT só se todos SIM | 7.1 | 3 | [ ] |
-| C3 | Entrega a decisão; reentrega periódica (3 s) até todos confirmarem; CONCLUIDA | 7.1 | 3 | [ ] |
-| C4 | `recuperar()`: PREPARANDO → ABORT presumido (`2PC_ABORTO_PRESUMIDO`) | 7.1 | 3 | [ ] |
-| C5 | `statusDe`: desconhecida → ABORT; sem decisão → EM_ANDAMENTO | 7.1 | 3 | [ ] |
-| C6 | Pontos de falha `coordenador-antes-de-decidir` e `coordenador-apos-decidir` | 7.1 | 3 | [ ] |
-| C7 | Qualquer agência recebe o pedido; quem coordena é a líder do Bully; não líder encaminha (`/2pc/coordenar`) | 7.2 | 3 | [ ] |
-| C8 | Respostas: 200 COMMIT, 422 ABORT com motivos, 503 sem líder / coordenador inacessível | 7.2 | 3 | [ ] |
-| C9 | `/2pc/coordenar` recusa se a agência não é a líder | 7.2 | 3 | [ ] |
-| C10 | Tarefa 7.3: transferência por agência não líder; saldos conferidos; ABORT por saldo sem efeito; destino 99 sem débito (comparado com o Sprint 2) | 7.3 | 3 | [ ] |
-| C11 | Toda transferência (inclusive mesma agência) via 2PC (S4-D6); RabbitMQ fora do runtime (S4-D5) | DECISOES | 3 | [ ] |
-| C12 | Sync offline `tipo=TRANSFERENCIA` via 2PC; S4-D12 (409 `SALDO_RESERVADO`) | DECISOES | 3 | [ ] |
-| C13 | Renúncia 409 com coordenação PREPARANDO (S4-D13) | DECISOES | 3 | [ ] |
-| C14 | Idempotência da transferência por txId derivado da chave; impressão; `RESULTADO_INCERTO` (T2, T5) | DECISOES | 3 | [ ] |
+| C1 | Grava PREPARANDO antes de pedir votos; votos em paralelo; timeout de 2 s = NAO | 7.1 | 3 | [x] `Coordenador.coordenar`; `tests/test_coordenador.py` |
+| C2 | Decisão gravada antes de comunicar (ponto sem volta); COMMIT só se todos SIM | 7.1 | 3 | [x] `Coordenador._decidir` (decisão + outbox no mesmo `salvar()`); `tests/test_coordenador.py` |
+| C3 | Entrega a decisão; reentrega periódica (3 s) até todos confirmarem; CONCLUIDA | 7.1 | 3 | [x] `_entregar`, `reentregar_pendentes`; `test_participante_fora_na_votacao_aborta_por_timeout`; `docs/sprint4/e2e/fase3-parte-c.md` #14 |
+| C4 | `recuperar()`: PREPARANDO → ABORT presumido (`2PC_ABORTO_PRESUMIDO`) | 7.1 | 3 | [x] `recuperar`; `tests/test_coordenador.py` |
+| C5 | `statusDe`: desconhecida → ABORT; sem decisão → EM_ANDAMENTO | 7.1 | 3 | [x] `status_de`; `test_status_desconhecida_aborta_e_em_votacao_esta_em_andamento` |
+| C6 | Pontos de falha `coordenador-antes-de-decidir` e `coordenador-apos-decidir` | 7.1 | 3 | [x] `falhar(...)` nos dois pontos; `tests/test_coordenador.py` (quedas injetadas); Docker na Fase 4 |
+| C7 | Qualquer agência recebe o pedido; quem coordena é a líder do Bully; não líder encaminha (`/2pc/coordenar`) | 7.2 | 3 | [x] `transferencias_controller.executar`; `docs/sprint4/e2e/fase3-parte-c.md` #2, #8-9 |
+| C8 | Respostas: 200 COMMIT, 422 ABORT com motivos, 503 sem líder / coordenador inacessível | 7.2 | 3 | [x] `docs/sprint4/e2e/fase3-parte-c.md` (200/422) e `tests/test_coordenador.py` (503 `COORDENADOR_INACESSIVEL`); códigos extras em DECISOES |
+| C9 | `/2pc/coordenar` recusa se a agência não é a líder | 7.2 | 3 | [x] `coordenar_a_requisicao` (409 `NAO_SOU_LIDER`); `tests/test_coordenador.py` |
+| C10 | Tarefa 7.3: transferência por agência não líder; saldos conferidos; ABORT por saldo sem efeito; destino 99 sem débito (comparado com o Sprint 2) | 7.3 | 3 | [x] `docs/sprint4/e2e/fase3-parte-c.md` #2-6 (tarefa 7.3 no PowerShell e comparação com o Sprint 2) |
+| C11 | Toda transferência (inclusive mesma agência) via 2PC (S4-D6); RabbitMQ fora do runtime (S4-D5) | DECISOES | 3 | [x] RabbitMQ removido (consumer, mensageria, aio-pika, testes do Sprint 2); `docs/sprint4/e2e/fase3-parte-c.md` #8 |
+| C12 | Sync offline `tipo=TRANSFERENCIA` via 2PC; S4-D12 (409 `SALDO_RESERVADO`) | DECISOES | 3 | [x] `contas_controller.sincronizar` (TRANSFERENCIA via 2PC, `vetorEsperado`); `docs/sprint4/e2e/fase3-parte-c.md` #19-20 |
+| C13 | Renúncia 409 com coordenação PREPARANDO (S4-D13) | DECISOES | 3 | [x] `bully.renunciar` + `coordenador.votacao_aberta`; `tests/test_coordenador.py` |
+| C14 | Idempotência da transferência por txId derivado da chave; impressão; `RESULTADO_INCERTO` (T2, T5) | DECISOES | 3 | [x] `derivar_tx_id`, impressão, `RESULTADO_INCERTO`; `docs/sprint4/e2e/fase3-parte-c.md` #12-13 |
 
 ## D - Testes de falha (seção 8)
 
@@ -140,9 +140,9 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| APP1 | App: 422 mostra os motivos; 503 mostra a mensagem; timeout da transferência ~10 s; chave mantida em resultado incerto e em 409 EM_ANDAMENTO; textos sem RabbitMQ; txId visível | S4-D9, T2 | 3 | [ ] |
-| APP2 | App: saque 422 (antes 400) e sync 409 `SALDO_RESERVADO` tratados | S4-D8, S4-D12 | 1/3 | [ ] |
-| APP3 | Frontend web: mesma compatibilidade (motivos, 503, txId) | S4-D9 | 3 | [ ] |
+| APP1 | App: 422 mostra os motivos; 503 mostra a mensagem; timeout da transferência ~10 s; chave mantida em resultado incerto e em 409 EM_ANDAMENTO; textos sem RabbitMQ; txId visível | S4-D9, T2 | 3 | [x] `api.dart` (prazo 20 s, `resultadoIncerto`), `contas.dart`, `conta_page.dart`; `test/api_e_estado_test.dart` |
+| APP2 | App: saque 422 (antes 400) e sync 409 `SALDO_RESERVADO` tratados | S4-D8, S4-D12 | 1/3 | [x] saque 422 e sync 409 `SALDO_RESERVADO` (tratado como "tentar de novo", `contas.dart`) |
+| APP3 | Frontend web: mesma compatibilidade (motivos, 503, txId) | S4-D9 | 3 | [x] `frontend/js/api.js` (chave reaproveitada em resultado incerto), `controller.js` (txId) |
 | APP4 | `flutter analyze` e `flutter test` verdes; E2E do app web e do frontend atualizados | plano | 3 | [ ] |
 
 ## EV - Evidências (seção 4.2), todas reais com `Get-Date`
@@ -183,7 +183,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 |---|---|---|---|---|
 | CM1 | `feat(sprint4): persistencia atomica, containers e rotas internas protegidas` | Parte A | 5.9 | [x] |
 | CM2 | `feat(2pc): participante com reserva de fundos, idempotencia e resolucao de duvida` | Parte B | 6.5 | [x] |
-| CM3 | `feat(2pc): coordenador com decisao duravel, reentrega e aborto presumido` | Parte C | 7.3 | [ ] |
+| CM3 | `feat(2pc): coordenador com decisao duravel, reentrega e aborto presumido` | Parte C | 7.3 | [x] |
 | CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [ ] |
 | CM5 | `feat(observabilidade): script de estado das transacoes 2pc` | Parte E | 9.2 | [ ] |
 | CM6 | `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb` | Parte F | 10.6 | [ ] |

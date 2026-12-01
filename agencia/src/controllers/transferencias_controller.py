@@ -1,186 +1,204 @@
-"""Controller de transferências (Parte D do Sprint 1, mensageria no Sprint 2) e
-idempotência (funcionalidade adicional do Sprint 1).
+"""Controller de transferências (Sprint 4, Parte C, seção 7.2): toda transferência
+passa pelo Two-Phase Commit, coordenado pela líder do Bully.
 
-A transferência local continua igual. Na transferência entre agências, o Sprint 1
-chamava a outra agência por REST. Agora a origem debita, publica um evento na
-exchange do RabbitMQ e responde. Quem aplica o crédito é a agência de destino, de
-forma assíncrona, quando consumir a mensagem (ver creditos_consumer.py).
+Até o Sprint 3, a origem debitava e publicava o crédito no RabbitMQ: se a agência
+caísse entre as duas etapas, ou o destino não existisse, o dinheiro sumia. Agora:
+- qualquer agência recebe o pedido do cliente (POST /transferencias);
+- quem COORDENA é a líder eleita; se a agência que recebeu não é a líder, ela
+  encaminha o pedido (POST /2pc/coordenar, rota interna);
+- as duas agências envolvidas (débito e crédito) são as participantes; entre
+  contas da mesma agência, ela participa duas vezes (decisão S4-D6).
 
-Por isso a resposta 200 significa só "o broker aceitou a mensagem". Se a
-publicação falhar, o débito é estornado e a resposta é 503.
+Respostas (seção 7.2 e DECISOES, "Códigos de status além dos do roteiro"):
+- 200: COMMIT, a transferência aconteceu;
+- 422: ABORT, com os motivos (saldo insuficiente, conta inexistente...);
+- 400 / 404 / 403: validações antes de abrir a transação (como nos Sprints 1-3);
+- 409 EM_ANDAMENTO: a mesma Idempotency-Key ainda está em votação;
+- 503 SEM_LIDER ou COORDENADOR_INACESSIVEL: nada começou, pode tentar de novo;
+- 503 RESULTADO_INCERTO: o pedido saiu e a resposta não veio. A transferência pode
+  ter acontecido; repetir com a MESMA Idempotency-Key devolve o resultado real.
 
-A idempotência segue valendo: o cliente manda um cabeçalho `Idempotency-Key`, e a
-chave vira o `messageId` da mensagem. Um reenvio com a mesma chave não debita nem
-publica de novo, e o consumidor ignora um `messageId` já creditado.
+A Idempotency-Key define o txId (`coordenador.derivar_tx_id`): repetir o pedido
+com a mesma chave é a mesma transação, mesmo que caia em outra agência de entrada.
 """
-import uuid
+from __future__ import annotations
+
+import asyncio
 from typing import Annotated
 
+import httpx
 from fastapi import Header, HTTPException, Request
+from pydantic import BaseModel, Field, StrictInt
 
 from .. import config
-from ..models import TransferenciaIn, reais_para_centavos
-from ..security import UsuarioAutenticado, garantir_posse
-from ..services.conta_repository import saldo_disponivel_centavos
-from ..services.idempotencia import Idempotencia, validar_chave_cliente
-from ..services.mensageria import FalhaPublicacao, routing_key_creditar
+from ..models import TransferenciaIn, Vetor, reais_para_centavos
+from ..respostas import JSONResponseUTF8 as JSONResponse
+from ..security import TokenInterno, UsuarioAutenticado, garantir_posse
+from ..services.coordenador import derivar_tx_id
+from ..services.idempotencia import validar_chave_cliente
 
 ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
 
-
-def _estornar(estado, origem: dict, valor_centavos: int, detalhes: dict, motivo: str,
-              vetor_antes: list[int], vetor_debito: list[int]) -> None:
-    """Desfaz o débito local e deixa o estorno registrado no log.
-
-    Sprint 3 (D21): se nada mais mexeu na conta desde o débito, ela volta a ter o
-    vetor de antes. O saldo voltou ao que era, então para o app é como se a conta
-    não tivesse mudado (sem isso, o app levaria um 409 por uma transferência que
-    nem aconteceu)."""
-    origem["saldo_centavos"] += valor_centavos
-    if origem.get("vetor") == vetor_debito:
-        origem["vetor"] = vetor_antes
-    estado.duravel.salvar()
-    estado.registro.registrar("TRANSFERENCIA_ESTORNADA", estado.relogio.evento_local(), {**detalhes, "motivo": motivo})
+TIMEOUT_ENCAMINHAR_S = 15.0       # o mesmo do roteiro (7.2)
+ESPERA_RESULTADO_INCERTO_S = 2.0  # quanto perguntar à líder antes de responder 503
 
 
-def _id_mensagem(usuario: str, chave: str | None) -> str:
-    """messageId da mensagem no RabbitMQ. Com chave, é derivado dela de forma
-    determinística (um reenvio gera o mesmo id e o consumidor descarta a cópia),
-    mas por usuário: a mesma chave usada por duas pessoas não colide."""
-    if chave is None:
-        return str(uuid.uuid4())
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"iceibank:transferencia:{usuario}:{chave}"))
+class CoordenarIn(BaseModel):
+    """Corpo da rota interna /2pc/coordenar (agência de entrada -> líder)."""
+    txId: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
+    idOrigem: Annotated[StrictInt, Field(ge=0)]
+    idDestino: Annotated[StrictInt, Field(ge=0)]
+    valor: float = Field(..., gt=0, allow_inf_nan=False)
+    usuario: Annotated[str, Field(max_length=50)] | None = None
+    vetorEsperado: Vetor | None = None
 
 
-async def transferir(
-    request: Request,
-    body: TransferenciaIn,
-    usuario: UsuarioAutenticado,
-    idempotency_key: ChaveIdempotencia = None,
-) -> dict:
-    estado = request.app.state
-    store: Idempotencia = estado.idempotencia
-    validar_chave_cliente(idempotency_key)
+def _sem_lider(detalhe: str) -> tuple[int, dict]:
+    return 503, {"detail": detalhe, "codigo": "SEM_LIDER"}
 
-    # Posse antes de olhar a chave (Sprint 3, revisão): senão alguém com a chave de
-    # outra pessoa receberia a resposta guardada dela.
-    origem = estado.contas.obter(body.idOrigem)
-    if origem is None:
-        raise HTTPException(status_code=404, detail="Conta de origem não encontrada nesta agência.")
-    garantir_posse(origem, usuario)
 
-    # Reenvio de uma chave que já foi vista (namespace por usuário).
-    chave = f"tr:{usuario}:{idempotency_key}" if idempotency_key else None
-    if chave:
-        registro = store.obter(chave)
-        if registro is not None:
-            if registro["status"] == Idempotencia.EM_ANDAMENTO:
-                raise HTTPException(status_code=409, detail="Transferência com esta chave ainda em andamento.")
-            if registro["status"] == Idempotencia.CONCLUIDA:
-                estado.registro.registrar(
-                    "TRANSFERENCIA_IDEMPOTENTE_REPETIDA", estado.relogio.evento_local(),
-                    {"idempotencyKey": idempotency_key},
-                )
-                return registro["resposta"]
+async def executar(estado, *, tx_id: str, id_origem: int, id_destino: int, valor: float, usuario: str | None,
+                   vetor_esperado: list[int] | None = None) -> tuple[int, dict]:
+    """Leva a transação até a líder (ou coordena aqui, se esta agência é a líder).
+    Devolve (status HTTP, corpo)."""
+    bully = estado.bully
+    if bully is None:
+        lider = estado.id_agencia  # BULLY=0: a própria agência coordena (testes e demo do Sprint 2)
+    else:
+        lider = bully.lider
+        if lider is None or bully.eleicao_em_andamento or (lider == estado.id_agencia and bully.recusando()):
+            return _sem_lider("Sem líder eleita no momento (eleição em andamento). Nada foi aplicado; tente de novo.")
+    pedido = {"tx_id": tx_id, "id_origem": id_origem, "id_destino": id_destino, "valor": valor,
+              "usuario": usuario, "vetor_esperado": vetor_esperado}
+    if lider == estado.id_agencia:
+        status, corpo = await estado.coordenador.coordenar(**pedido)
+    else:
+        status, corpo = await _encaminhar(estado, lider, pedido)
+    if status == 409 and corpo.get("coordenadorDaTransacao") is not None:
+        # Uma líder anterior coordena esta transação: o resultado real é o dela.
+        decidido = await _perguntar_status(estado, corpo["coordenadorDaTransacao"], tx_id)
+        if decidido is not None:
+            return decidido
+    return status, corpo
 
-    # Validações. Elas dão sempre o mesmo resultado, então não precisam ser guardadas.
-    _validar(estado, body, origem)
 
-    valor_centavos = reais_para_centavos(body.valor)
-    if chave:
-        store.marcar_em_andamento(chave)
+async def _encaminhar(estado, lider: int, pedido: dict) -> tuple[int, dict]:
+    corpo = {"txId": pedido["tx_id"], "idOrigem": pedido["id_origem"], "idDestino": pedido["id_destino"],
+             "valor": pedido["valor"], "usuario": pedido["usuario"], "vetorEsperado": pedido["vetor_esperado"]}
     try:
-        resposta = await _executar(estado, body, origem, valor_centavos, _id_mensagem(usuario, idempotency_key))
-    except BaseException:
-        # Nada foi concluído: libera a chave para o cliente poder tentar de novo.
-        if chave:
-            store.remover(chave)
-        raise
-    if chave:
-        store.concluir(chave, resposta)
-    estado.duravel.salvar()  # débito, crédito local e chave gravados juntos
-    return resposta
+        r = await estado.coordenador.cliente.post(
+            f"{config.url_agencia(lider)}/2pc/coordenar", json=corpo,
+            headers={"x-token-interno": config.token_interno()}, timeout=TIMEOUT_ENCAMINHAR_S)
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        # O pedido nem chegou: com certeza nada foi aplicado.
+        return 503, {"detail": f"A coordenadora (agência {lider}) está inacessível. Nada foi aplicado; tente de novo.",
+                     "codigo": "COORDENADOR_INACESSIVEL"}
+    except httpx.HTTPError:
+        # O pedido saiu e a resposta não veio: pode ter acontecido.
+        decidido = await _esperar_decisao(estado, lider, pedido["tx_id"])
+        if decidido is not None:
+            return decidido
+        return 503, {"detail": "A coordenadora não respondeu a tempo. A transferência pode ter sido concluída: "
+                               "repita com a mesma Idempotency-Key para saber o resultado.",
+                     "codigo": "RESULTADO_INCERTO", "txId": pedido["tx_id"]}
+    try:
+        dados = r.json()
+    except ValueError:
+        dados = {"detail": f"Resposta inválida da coordenadora ({r.status_code})."}
+    if r.status_code == 409 and dados.get("codigo") == "NAO_SOU_LIDER":
+        return _sem_lider("A liderança mudou durante o pedido. Nada foi aplicado; tente de novo.")
+    return r.status_code, dados
 
 
-def _validar(estado, body: TransferenciaIn, origem: dict) -> None:
+async def _perguntar_status(estado, agencia: int, tx_id: str) -> tuple[int, dict] | None:
+    try:
+        r = await estado.coordenador.cliente.get(f"{config.url_agencia(agencia)}/2pc/status/{tx_id}",
+                                                 headers={"x-token-interno": config.token_interno()}, timeout=2.0)
+        decisao = r.json().get("decisao") if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+    if decisao not in ("COMMIT", "ABORT"):
+        return None
+    return (200 if decisao == "COMMIT" else 422), {"txId": tx_id, "resultado": decisao, "motivos": [], "codigos": [],
+                                                    "coordenador": agencia, "consultadoNaCoordenadora": True}
+
+
+async def _esperar_decisao(estado, agencia: int, tx_id: str) -> tuple[int, dict] | None:
+    fim = asyncio.get_running_loop().time() + ESPERA_RESULTADO_INCERTO_S
+    while asyncio.get_running_loop().time() < fim:
+        decidido = await _perguntar_status(estado, agencia, tx_id)
+        if decidido is not None:
+            return decidido
+        await asyncio.sleep(0.5)
+    return None
+
+
+def aplicar_decisao_local(estado, corpo: dict) -> None:
+    """Regra T7: se esta agência participa e ainda não recebeu a decisão (ela
+    estava a caminho), aplica agora, para devolver o saldo e o vetor certos."""
+    if corpo.get("resultado") in ("COMMIT", "ABORT") and corpo.get("coordenador") is not None:
+        if any(p["estado"] == "PREPARADO" for p in estado.participante.da_transacao(corpo["txId"])):
+            estado.participante.decidir({"txId": corpo["txId"], "decisao": corpo["resultado"],
+                                         "coordenador": corpo["coordenador"]})
+
+
+def montar_resposta(estado, status: int, corpo: dict, id_origem: int) -> tuple[int, dict]:
+    from .contas_controller import conta_para_resposta  # import local: evita ciclo
+
+    if status in (200, 422) and corpo.get("resultado") in ("COMMIT", "ABORT"):
+        aplicar_decisao_local(estado, corpo)
+        if status == 200:
+            corpo = {**corpo, "mensagem": "Transferência concluída (2PC: débito e crédito confirmados)."}
+        else:
+            motivos = "; ".join(corpo.get("motivos") or []) or "a transação foi abortada"
+            texto = f"Transferência não realizada: {motivos}"
+            corpo = {**corpo, "detail": texto, "mensagem": texto}
+        origem = estado.contas.obter(id_origem)
+        if origem is not None:
+            corpo["contaOrigem"] = conta_para_resposta(origem)
+    return status, corpo
+
+
+def validar_antes(estado, body: TransferenciaIn, usuario: str) -> None:
+    """Validações que não precisam do 2PC (dão sempre o mesmo resultado)."""
     if body.idOrigem == body.idDestino:
         raise HTTPException(status_code=400, detail="Origem e destino devem ser contas diferentes.")
-    if saldo_disponivel_centavos(origem) < reais_para_centavos(body.valor):
-        raise HTTPException(status_code=400, detail="Saldo insuficiente.")
-    # Destino na mesma agência: confere antes de debitar (antes, debitava e depois
-    # estornava, o que deixava um débito e um estorno no extrato à toa).
+    if config.agencia_responsavel(body.idOrigem) == estado.id_agencia:
+        origem = estado.contas.obter(body.idOrigem)
+        if origem is None:
+            raise HTTPException(status_code=404, detail="Conta de origem não encontrada nesta agência.")
+        garantir_posse(origem, usuario)
     if config.agencia_responsavel(body.idDestino) == estado.id_agencia and not estado.contas.existe(body.idDestino):
         raise HTTPException(status_code=404, detail="Conta de destino não encontrada.")
 
 
-async def transferir_de(estado, body: TransferenciaIn, origem: dict, usuario: str, chave: str | None) -> dict:
-    """Transferência chamada pelo /sincronizar (Sprint 3, D25). A posse e a chave
-    de idempotência já foram conferidas por quem chama; aqui ficam as validações e
-    a execução, iguais às do /transferencias."""
-    _validar(estado, body, origem)
-    if chave:
-        estado.idempotencia.marcar_em_andamento(chave)
-    try:
-        return await _executar(estado, body, origem, reais_para_centavos(body.valor),
-                               _id_mensagem(usuario, f"sync:{chave}" if chave else None))
-    except BaseException:
-        if chave:
-            estado.idempotencia.remover(chave)
-        raise
+async def transferir(request: Request, body: TransferenciaIn, usuario: UsuarioAutenticado,
+                     idempotency_key: ChaveIdempotencia = None):
+    """POST /transferencias (rota pública, com JWT)."""
+    estado = request.app.state
+    validar_chave_cliente(idempotency_key)
+    validar_antes(estado, body, usuario)
+    tx_id = derivar_tx_id(usuario, "tr", idempotency_key)
+    status, corpo = await executar(estado, tx_id=tx_id, id_origem=body.idOrigem, id_destino=body.idDestino,
+                                   valor=centavos_ok(body.valor), usuario=usuario)
+    status, corpo = montar_resposta(estado, status, corpo, body.idOrigem)
+    return JSONResponse(status_code=status, content=corpo)
 
 
-async def _executar(estado, body: TransferenciaIn, origem: dict, valor_centavos: int, message_id: str) -> dict:
-    """Executa a transferência. A resposta traz `contaOrigem` (Sprint 3): o estado
-    da conta de origem logo depois do débito, com o vetor novo, para o app
-    atualizar o cache. Ela é montada antes do `await` da publicação, para não pegar
-    uma operação que entre no meio."""
-    from .contas_controller import conta_para_resposta  # import local: evita ciclo
+def centavos_ok(valor: float) -> float:
+    """O valor que circula entre as agências: em reais, já arredondado a centavos."""
+    return reais_para_centavos(valor) / 100
 
-    detalhes = {
-        "idOrigem": body.idOrigem, "idDestino": body.idDestino, "valor": body.valor, "messageId": message_id,
-    }
-    agencia_destino = config.agencia_responsavel(body.idDestino)
 
-    # Débito local (acontece sempre)
-    vetor_antes = list(origem.get("vetor") or [])
-    vetor_debito = estado.relogio.evento_local()
-    origem["saldo_centavos"] -= valor_centavos
-    origem["vetor"] = vetor_debito
-    # Sem salvar() aqui (Sprint 4): quem chama grava UMA vez, junto com a chave de
-    # idempotência. Este caminho (débito + RabbitMQ) é o do Sprint 2 e sai na
-    # Parte C; a janela de queda durante o publish é justamente o defeito que o
-    # 2PC resolve.
-    estado.registro.registrar("TRANSFERENCIA_DEBITO", vetor_debito, detalhes)
-
-    # Crédito na mesma agência (o destino já foi conferido em _validar)
-    if agencia_destino == estado.id_agencia:
-        destino = estado.contas.obter(body.idDestino)
-        vetor_credito = estado.relogio.evento_local()
-        destino["saldo_centavos"] += valor_centavos
-        destino["vetor"] = vetor_credito
-        estado.registro.registrar("TRANSFERENCIA_CREDITO", vetor_credito, detalhes)
-        return {"mensagem": "Transferência concluída (mesma agência).", "contaOrigem": conta_para_resposta(origem)}
-
-    # Entre agências: publica o evento e deixa o destino consumir quando puder.
-    conta_depois_do_debito = conta_para_resposta(origem)
-    vetor_envio = estado.relogio.ao_enviar()
-    mensagem = {
-        "messageId": message_id,
-        "idConta": body.idDestino,
-        "valorCentavos": valor_centavos,
-        "vetorEnvio": vetor_envio,
-        "origemAgencia": estado.id_agencia,
-        "idOrigem": body.idOrigem,
-        "idDestino": body.idDestino,
-    }
-    try:
-        await estado.broker.publicar(routing_key_creditar(agencia_destino), mensagem, message_id)
-    except FalhaPublicacao as erro:
-        _estornar(estado, origem, valor_centavos, detalhes, f"falha ao publicar: {erro}", vetor_antes, vetor_debito)
-        raise HTTPException(
-            status_code=503,
-            detail="Broker indisponível. A transferência não foi realizada e o débito foi estornado.",
-        ) from erro
-    estado.registro.registrar("TRANSFERENCIA_PUBLICADA", vetor_envio, {**detalhes, "agenciaDestino": agencia_destino})
-    return {"mensagem": "Transferência publicada para a agência de destino (entrega assíncrona).",
-            "contaOrigem": conta_depois_do_debito}
+async def coordenar_a_requisicao(request: Request, body: CoordenarIn, _: TokenInterno):
+    """POST /2pc/coordenar (rota interna): outra agência pede para esta líder
+    coordenar. Se esta agência não é (mais) a líder, recusa sem abrir nada."""
+    estado = request.app.state
+    bully = estado.bully
+    if bully is not None and (bully.lider != estado.id_agencia or bully.recusando()):
+        return JSONResponse(status_code=409, content={"detail": "Esta agência não é a líder.", "codigo": "NAO_SOU_LIDER",
+                                                      "liderAtual": bully.lider})
+    status, corpo = await estado.coordenador.coordenar(
+        tx_id=body.txId, id_origem=body.idOrigem, id_destino=body.idDestino, valor=body.valor,
+        usuario=body.usuario, vetor_esperado=body.vetorEsperado)
+    return JSONResponse(status_code=status, content=corpo)

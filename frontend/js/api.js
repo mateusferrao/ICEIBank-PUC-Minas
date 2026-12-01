@@ -65,13 +65,32 @@ const Api = {
   sacar(id, valor) {
     return this._requisicao(`/contas/${id}/sacar`, { metodo: "POST", corpo: { valor } });
   },
-  transferir(idOrigem, idDestino, valor) {
+  // Sprint 4: chave da última transferência cujo resultado ficou incerto
+  // (503 RESULTADO_INCERTO ou 409 EM_ANDAMENTO), por operação.
+  _chaveIncerta: {},
+  async transferir(idOrigem, idDestino, valor) {
     // Uma chave única por operação: se a requisição for reenviada, o backend
-    // não aplica a transferência duas vezes (idempotência).
-    return this._requisicao("/transferencias", {
-      metodo: "POST",
-      corpo: { idOrigem, idDestino, valor },
-      idempotencyKey: crypto.randomUUID(),
-    });
+    // não aplica a transferência duas vezes (idempotência). Se o resultado ficou
+    // incerto, a próxima tentativa da MESMA operação reusa a chave e recebe o
+    // resultado real, em vez de virar uma segunda transferência.
+    const operacao = `${idOrigem}:${idDestino}:${valor}`;
+    const chave = this._chaveIncerta[operacao] || crypto.randomUUID();
+    try {
+      const resposta = await this._requisicao("/transferencias", {
+        metodo: "POST",
+        corpo: { idOrigem, idDestino, valor },
+        idempotencyKey: chave,
+      });
+      delete this._chaveIncerta[operacao];
+      return resposta;
+    } catch (erro) {
+      const codigo = erro.dados && erro.dados.codigo;
+      if (erro.status === 0 || codigo === "RESULTADO_INCERTO" || codigo === "EM_ANDAMENTO") {
+        this._chaveIncerta[operacao] = chave;
+      } else {
+        delete this._chaveIncerta[operacao];
+      }
+      throw erro;
+    }
   },
 };

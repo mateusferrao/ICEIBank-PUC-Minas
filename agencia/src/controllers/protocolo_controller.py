@@ -22,6 +22,12 @@ async def decidir(request: Request, body: DecidirIn, _: TokenInterno):
     return JSONResponseUTF8(status_code=409 if "erro" in r else 200, content=r)
 
 
+async def status(request: Request, txId: str, _: TokenInterno) -> dict:
+    """GET /2pc/status/{txId}: o participante em dúvida pergunta "qual foi a
+    decisão?". Desconhecida: ABORT (aborto presumido); em votação: EM_ANDAMENTO."""
+    return request.app.state.coordenador.status_de(txId)
+
+
 async def transacoes(request: Request, _: TokenInterno) -> dict:
     """GET /2pc/transacoes: as transações que esta agência conhece, como
     coordenadora e como participante, e o vetor atual (usado pelo transacoes.py)."""

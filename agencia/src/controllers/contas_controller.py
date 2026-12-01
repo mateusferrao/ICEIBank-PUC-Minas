@@ -19,6 +19,7 @@ from ..models import (CriarContaIn, SincronizarIn, TransferenciaIn, ValorIn, cen
                       reais_para_centavos)
 from ..security import UsuarioAutenticado, garantir_posse
 from ..services.conta_repository import saldo_disponivel_centavos
+from ..services.coordenador import derivar_tx_id
 from ..services.idempotencia import Idempotencia, validar_chave_cliente
 from ..services.vetorial import comparar
 
@@ -290,14 +291,37 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
         estado.registro.registrar("SINCRONIZACAO_OFFLINE", ts, {**detalhes, **extra})
         return resposta
 
-    # Transferência (D25): o mesmo caminho do /transferencias (débito local,
-    # crédito local ou mensagem no RabbitMQ para a agência de destino).
+    # Transferência (D25): Sprint 4, o mesmo 2PC do /transferencias. O vetor que o
+    # app conhecia vai junto até o participante da origem, que confere de novo, de
+    # forma atômica, na hora de reservar (DECISOES, regra T16): entre a conferência
+    # acima e o voto há esperas de rede.
     transferencia = TransferenciaIn(idOrigem=id, idDestino=body.idDestino, valor=body.valor)
-    resultado = await transferencias_controller.transferir_de(estado, transferencia, conta, usuario, chave)
-    resposta = {**resultado["contaOrigem"], "mensagem": resultado["mensagem"]}
+    transferencias_controller.validar_antes(estado, transferencia, usuario)
+    tx_id = derivar_tx_id(usuario, "sync", f"{id}:{idempotency_key}" if idempotency_key else None)
+    status, corpo = await transferencias_controller.executar(
+        estado, tx_id=tx_id, id_origem=id, id_destino=body.idDestino,
+        valor=transferencias_controller.centavos_ok(body.valor), usuario=usuario,
+        vetor_esperado=body.vetorConhecido if config.SYNC_VETOR == "conta" else None)
+    status, corpo = transferencias_controller.montar_resposta(estado, status, corpo, id)
+    codigos = corpo.get("codigos") or []
+    if status == 422 and "CONFLITO_VETOR" in codigos:
+        vetor_resposta = _vetor_comparado(estado, conta)
+        return JSONResponse(status_code=409, content={
+            "erro": "Conflito detectado: o estado da conta mudou desde a última sincronização do app.",
+            "detail": "Conflito: a conta mudou desde a última vez que o app a leu.",
+            "codigo": "CONFLITO_VETOR", "relacao": comparar(body.vetorConhecido, vetor_resposta),
+            "vetorConhecido": body.vetorConhecido, "vetorAtual": vetor_resposta,
+            "contaAtual": conta_para_resposta(conta, vetor_resposta), "txId": tx_id})
+    if status == 422 and "SALDO_RESERVADO" in codigos:
+        return JSONResponse(status_code=409, content={
+            "detail": "Parte do saldo está reservada por uma transferência em andamento. Tente de novo em instantes.",
+            "codigo": "SALDO_RESERVADO", "contaAtual": _resposta_com_vetor_do_modo(estado, conta), "txId": tx_id})
+    if status != 200:
+        return JSONResponse(status_code=status, content=corpo)
+    resposta = {**_resposta_com_vetor_do_modo(estado, conta), "mensagem": corpo["mensagem"], "txId": tx_id}
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
     estado.duravel.salvar()
     estado.registro.registrar("SINCRONIZACAO_OFFLINE", estado.relogio.evento_local(),
-                              {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor})
+                              {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor, "txId": tx_id})
     return resposta

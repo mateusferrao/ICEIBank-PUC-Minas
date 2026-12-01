@@ -152,10 +152,11 @@ const Controller = {
     const idDestino = parseInt(View.el("transf-destino").value, 10);
     const valor = parseFloat(View.el("transf-valor").value);
     try {
-      // O frontend não precisa saber se é local ou entre agências, quem resolve é
-      // o backend. A mensagem que volta deixa claro qual dos dois foi.
+      // Sprint 4: toda transferência é um 2PC coordenado pela líder. 200 = COMMIT;
+      // um 422 (ABORT) traz os motivos no `detail`, mostrado por _tratarErro.
       const resultado = await Api.transferir(idOrigem, idDestino, valor);
-      View.mensagem("msg-transferencia", resultado.mensagem, "sucesso");
+      const tx = resultado.txId ? ` (txId ${resultado.txId.slice(0, 8)})` : "";
+      View.mensagem("msg-transferencia", resultado.mensagem + tx, "sucesso");
     } catch (erro) {
       this._tratarErro("msg-transferencia", erro);
     }

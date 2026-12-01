@@ -9,11 +9,10 @@ from src import config
 from src.main import criar_app
 from src.services.armazenamento import EstadoDuravel
 from tests.conftest import autenticar
-from tests.fakes import FakeBroker, FakeBus
 
 
 def _app(id_agencia=0, usuario="ana"):
-    c = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(FakeBus()), bully=False))
+    c = TestClient(criar_app(id_agencia=id_agencia, bully=False))
     if usuario:
         autenticar(c, usuario, f"senha-{usuario}")
     return c
@@ -154,7 +153,7 @@ def test_saque_sincronizado_bloqueado_por_reserva_responde_409(pasta):
 def test_agencia_nao_sobe_sem_token_interno(pasta, monkeypatch):
     monkeypatch.setenv("TOKEN_INTERNO", "")
     with pytest.raises(RuntimeError, match="TOKEN_INTERNO"):
-        criar_app(id_agencia=0, criar_broker=lambda: FakeBroker(FakeBus()), bully=False)
+        criar_app(id_agencia=0, bully=False)
 
 
 def test_hosts_das_agencias_pelo_nome_do_servico(monkeypatch):
@@ -209,11 +208,11 @@ def test_mensagem_de_falha_de_gravacao_nao_mostra_o_estado(pasta, monkeypatch):
 def test_token_interno_vazio_ou_nao_ascii_impede_a_subida(pasta, monkeypatch, token):
     monkeypatch.setenv("TOKEN_INTERNO", token)
     with pytest.raises(RuntimeError, match="TOKEN_INTERNO"):
-        criar_app(id_agencia=0, criar_broker=lambda: FakeBroker(FakeBus()), bully=False)
+        criar_app(id_agencia=0, bully=False)
 
 
 @pytest.mark.parametrize("valor", ["", "x", "-1"])
 def test_agencia_id_invalido_impede_a_subida(pasta, monkeypatch, valor):
     monkeypatch.setenv("AGENCIA_ID", valor)
     with pytest.raises(RuntimeError, match="AGENCIA_ID"):
-        criar_app(criar_broker=lambda: FakeBroker(FakeBus()), bully=False)
+        criar_app(bully=False)

@@ -117,6 +117,8 @@ class ServicoBully:
         self.atraso_inicial = atraso_inicial
         self.t_coord = t_coord if t_coord is not None else 2 * timeout
         self._token_interno = token_interno or config.token_interno
+        # Sprint 4: o coordenador do 2PC troca isto (renúncia espera a votação).
+        self.votacao_aberta: Callable[[], bool] = lambda: False
 
         self.lider: int | None = None
         # Duas épocas: a maior que esta agência já viu (para o próximo anúncio dela
@@ -509,6 +511,9 @@ class ServicoBully:
         if self.lider != self.id or self.recusando():
             raise RenunciaRecusada(409, f"A agência {self.id} não é a líder agora (líder: {self.lider}). "
                                         "Peça a renúncia à agência líder.")
+        if self.votacao_aberta():
+            raise RenunciaRecusada(409, "Há uma transferência em votação (2PC) coordenada por esta agência. "
+                                        "Tente de novo em instantes.", tentar_em=2)
         if agora < self._proxima_renuncia:
             falta = self._proxima_renuncia - agora
             raise RenunciaRecusada(429, f"A agência {self.id} renunciou há pouco. Tente de novo em {falta:.0f} s.",
@@ -517,6 +522,9 @@ class ServicoBully:
         visoes = await asyncio.gather(*(self._ler_lider(i) for i in outras))
         if self.lider != self.id or self.recusando():
             raise RenunciaRecusada(409, f"A liderança mudou durante o pedido (líder: {self.lider}).")
+        if self.votacao_aberta():
+            raise RenunciaRecusada(409, "Uma transferência entrou em votação durante o pedido. Tente de novo.",
+                                   tentar_em=2)
         candidatas = [i for i, v in zip(outras, visoes) if v is not None and not v.get("recusandoLideranca")]
         if not candidatas:
             raise RenunciaRecusada(409, "Nenhuma outra agência no ar pode assumir: a renúncia deixaria o "

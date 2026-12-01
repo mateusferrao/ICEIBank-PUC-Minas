@@ -154,16 +154,54 @@ void main() {
       expect(sessao.expirada, true);
     });
 
-    test('transferência atualiza a conta de origem com o vetor da resposta', () async {
+    test('transferência (2PC) atualiza a conta de origem com o vetor da resposta', () async {
       final api = apiCom({0: (_) => json(200, {
-            'mensagem': 'Transferência publicada para a agência de destino (entrega assíncrona).',
+            'mensagem': 'Transferência concluída (2PC: débito e crédito confirmados).',
+            'txId': '0f1e2d3c-aaaa-bbbb-cccc-000000000000', 'resultado': 'COMMIT',
             'contaOrigem': {'id': 0, 'saldo': 70.0, 'vetorAtual': [5, 0, 0]},
           })});
       final contas = ContasNotifier(api, SessaoNotifier(api, caixa));
       final r = await contas.transferir(0, 1, 30);
       expect(r.ok, true);
       expect(contas.contas[0]!.vetorAtual, [5, 0, 0]);
-      expect(r.mensagem, contains('RabbitMQ'));
+      expect(r.mensagem, contains('2PC'));
+      expect(r.mensagem, contains('0f1e2d3c'));
+      expect(r.mensagem, isNot(contains('RabbitMQ')));
+    });
+
+    test('transferência abortada (422) mostra os motivos', () async {
+      final api = apiCom({0: (_) => json(422, {
+            'detail': 'Transferência não realizada: Saldo insuficiente.', 'resultado': 'ABORT',
+            'motivos': ['Saldo insuficiente.'], 'txId': 'x'})});
+      final r = await ContasNotifier(api, SessaoNotifier(api, caixa)).transferir(0, 1, 30);
+      expect(r.ok, false);
+      expect(r.mensagem, 'Transferência não realizada: Saldo insuficiente.');
+    });
+
+    test('503 RESULTADO_INCERTO e 409 EM_ANDAMENTO mantêm a MESMA chave na próxima tentativa', () async {
+      final chaves = <String?>[];
+      final respostas = [
+        json(503, {'detail': 'A coordenadora não respondeu a tempo.', 'codigo': 'RESULTADO_INCERTO'}),
+        json(409, {'detail': 'Ainda em votação.', 'codigo': 'EM_ANDAMENTO'}),
+        json(200, {'mensagem': 'Transferência concluída (2PC).', 'txId': '12345678-x'}),
+        json(503, {'detail': 'Sem líder.', 'codigo': 'SEM_LIDER'}),
+        json(200, {'mensagem': 'ok', 'txId': '87654321-y'}),
+      ];
+      final api = apiCom({0: (r) {
+        chaves.add(r.headers['Idempotency-Key']);
+        return respostas.removeAt(0);
+      }});
+      final contas = ContasNotifier(api, SessaoNotifier(api, caixa));
+      expect((await contas.transferir(0, 1, 30)).ok, false);
+      expect((await contas.transferir(0, 1, 30)).ok, false);
+      expect((await contas.transferir(0, 1, 30)).ok, true);
+      expect(chaves[0], chaves[1]);
+      expect(chaves[1], chaves[2]);
+      // SEM_LIDER: nada começou, a chave é descartada; a transferência seguinte é nova
+      expect((await contas.transferir(0, 1, 30)).ok, false);
+      expect((await contas.transferir(0, 1, 30)).ok, true);
+      expect(chaves[3], isNot(chaves[2]));
+      expect(chaves[4], isNot(chaves[3]));
     });
   });
 

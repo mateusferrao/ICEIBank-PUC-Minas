@@ -129,7 +129,7 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     v = conta(0, 0, h)["vetorAtual"]
     r = sync(0, 0, h, "TRANSFERENCIA", 30, v, "tr-1", idDestino=1)
     esperar(lambda: conta(1, 1, hb)["saldo"] == 31, timeout=10, descricao="crédito remoto")
-    rel.checar("D25: transferência sincronizada da conta 0 (agência 0) para a 1 (agência 1, via RabbitMQ)",
+    rel.checar("D25: transferência sincronizada da conta 0 (agência 0) para a 1 (agência 1, pelo 2PC)",
                r.status_code == 200 and r.json()["saldo"] == 90, r.json().get("mensagem", ""))
     r = sync(0, 0, h, "TRANSFERENCIA", 30, v, "tr-1", idDestino=1)
     time.sleep(1)
@@ -213,7 +213,7 @@ def medir_causas(rel: Relatorio) -> None:
                  lambda: httpx.post(f"{url(0)}/contas", headers=h, json={"id": 6, "saldoInicial": 0})),
                 ("depósito na conta 3 (mesma agência, mesma dona)",
                  lambda: httpx.post(f"{url(0)}/contas/3/depositar", headers=h, json={"valor": 1})),
-                ("crédito na conta 3 vindo da agência 1 (RabbitMQ)", credito),
+                ("crédito na conta 3 vindo da agência 1 (2PC)", credito),
                 ("eleição de líder (a 2 cai e volta)", eleicao),
             ]
             for nome, causa in causas:

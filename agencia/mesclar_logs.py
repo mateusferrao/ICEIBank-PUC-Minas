@@ -10,9 +10,10 @@ Lê os arquivos data/eventos-*.jsonl de todas as agências e faz três coisas:
 2. Lista os pares de eventos CONCORRENTES entre agências diferentes: nenhum dos dois
    influenciou o outro. É o que o relógio de Lamport do Sprint 1 não conseguia
    afirmar.
-3. Lista os pares CAUSAIS débito -> crédito de transferências entre agências, ligados
-   pelo `messageId`, para mostrar o outro lado: esses pares são ANTES/DEPOIS, e nunca
-   concorrentes.
+3. Lista os pares CAUSAIS decisão -> aplicação das transferências (Sprint 4, 2PC):
+   a decisão gravada pela coordenadora e a aplicação dela num participante de outra
+   agência, ligadas pelo `txId`. Esses pares são ANTES/DEPOIS, nunca concorrentes.
+   (Até o Sprint 3 o par era débito -> crédito remoto pelo RabbitMQ, via messageId.)
 
 A comparação de todos os pares é O(n²) no número de eventos. Serve para este projeto,
 mas não para milhões de eventos (ver a resposta 3 da Parte D no RESPOSTAS.md).
@@ -49,8 +50,12 @@ def mesclar(pasta_dados: str = _DIR_DADOS) -> list[dict]:
         with open(caminho, encoding="utf-8") as f:
             for linha in f:
                 linha = linha.strip()
-                if linha:
+                if not linha:
+                    continue
+                try:
                     eventos.append(json.loads(linha))
+                except json.JSONDecodeError:
+                    pass  # linha cortada por uma queda no meio da escrita
     eventos.sort(key=lambda e: (sum(e["timestampVetorial"]), e["horaParede"], e["agencia"]))
     return eventos
 
@@ -68,23 +73,24 @@ def pares_concorrentes(eventos: list[dict]) -> list[tuple[dict, dict]]:
     return pares
 
 
+_DECISOES = ("2PC_DECISAO_COMMIT", "2PC_DECISAO_ABORT", "2PC_ABORTO_PRESUMIDO")
+_APLICACOES = ("2PC_COMMIT_APLICADO", "2PC_ABORT_APLICADO")
+
+
 def pares_causais(eventos: list[dict]) -> list[tuple[dict, dict]]:
-    """Pares (débito, crédito remoto) da mesma transferência, entre agências, em que
-    o vetor do débito é comprovadamente ANTES do vetor do crédito."""
-    debitos = {
-        e["detalhes"].get("messageId"): e
-        for e in eventos
-        if e["tipo"] == "TRANSFERENCIA_DEBITO" and e["detalhes"].get("messageId")
-    }
+    """Pares (decisão na coordenadora, aplicação num participante de OUTRA agência)
+    da mesma transação (txId), em que o vetor da decisão é comprovadamente ANTES."""
+    decisoes = {e["detalhes"].get("txId"): e for e in eventos
+                if e["tipo"] in _DECISOES and e["detalhes"].get("txId")}
     pares = []
     for e in eventos:
-        if e["tipo"] != "TRANSFERENCIA_CREDITO_REMOTO":
+        if e["tipo"] not in _APLICACOES:
             continue
-        debito = debitos.get(e["detalhes"].get("messageId"))
-        if debito is None or debito["agencia"] == e["agencia"]:
+        decisao = decisoes.get(e["detalhes"].get("txId"))
+        if decisao is None or decisao["agencia"] == e["agencia"]:
             continue
-        if comparar(debito["timestampVetorial"], e["timestampVetorial"]) == "ANTES":
-            pares.append((debito, e))
+        if comparar(decisao["timestampVetorial"], e["timestampVetorial"]) == "ANTES":
+            pares.append((decisao, e))
     return pares
 
 
@@ -118,11 +124,11 @@ def main() -> None:
         print("(nenhum par concorrente nesta execucao - gere operacoes independentes em agencias diferentes)")
 
     causais = pares_causais(eventos)
-    print(f"\n=== Pares CAUSAIS debito -> credito entre agencias ({len(causais)}) ===")
-    for debito, credito in causais:
-        print(f"{_descrever(debito)}  ANTES  {_descrever(credito)}   messageId={debito['detalhes']['messageId']}")
+    print(f"\n=== Pares CAUSAIS decisao (coordenadora) -> aplicacao (participante) do 2PC ({len(causais)}) ===")
+    for decisao, aplicacao in causais:
+        print(f"{_descrever(decisao)}  ANTES  {_descrever(aplicacao)}   txId={decisao['detalhes']['txId']}")
     if not causais:
-        print("(nenhuma transferencia entre agencias com debito e credito registrados)")
+        print("(nenhuma transferencia 2PC com decisao e aplicacao em agencias diferentes)")
 
 
 if __name__ == "__main__":

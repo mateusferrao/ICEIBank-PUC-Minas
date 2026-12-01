@@ -19,7 +19,6 @@ from fastapi import FastAPI
 from src import config
 from src.main import criar_app
 from src.services import auth_service
-from tests.fakes import FakeBroker, FakeBus
 
 TEMPOS = {"timeout": 0.2, "intervalo_heartbeat": 0.1, "atraso_inicial": 0.02}
 
@@ -47,13 +46,18 @@ class RoteadorAsgi(httpx.AsyncBaseTransport):
 class RedeBully:
     def __init__(self) -> None:
         self.rot = RoteadorAsgi()
-        self.bus = FakeBus()
         self.pilhas: dict[int, AsyncExitStack] = {}
         self.apps: dict[int, FastAPI] = {}
 
-    async def subir(self, i: int, **tempos) -> FastAPI:
+    async def subir(self, i: int, opcoes_2pc: dict | None = None, **tempos) -> FastAPI:
         opcoes = {**TEMPOS, **tempos, "criar_cliente": lambda: httpx.AsyncClient(transport=self.rot)}
-        app = criar_app(i, criar_broker=lambda: FakeBroker(self.bus), bully=opcoes)
+        cliente = lambda: httpx.AsyncClient(transport=self.rot)  # noqa: E731
+        o2 = opcoes_2pc or {}
+        app = criar_app(i, bully=opcoes, opcoes_2pc={
+            "coordenador": {"criar_cliente": cliente, "timeout": 0.5, "intervalo_reentrega": 0.2,
+                            **o2.get("coordenador", {})},
+            "participante": {"criar_cliente": cliente, "intervalo": 0.2, "idade_minima": 0.6,
+                             **o2.get("participante", {})}})
         pilha = AsyncExitStack()
         await pilha.enter_async_context(app.router.lifespan_context(app))
         self.rot.apps[_host(i)] = app
@@ -369,7 +373,7 @@ def test_token_recusado_por_segredo_diferente_fica_no_log():
 
 def test_bully_desligado_responde_503():
     from fastapi.testclient import TestClient
-    app = criar_app(0, criar_broker=lambda: FakeBroker(FakeBus()), bully=False)
+    app = criar_app(0, bully=False)
     assert TestClient(app).get("/bully/lider").status_code == 503
 
 
