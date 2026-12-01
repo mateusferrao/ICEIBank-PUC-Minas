@@ -22,10 +22,10 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
 | G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [x] 13 prints do roteiro + `funcionalidade-adicional.png`, reais (Linux, `Get-Date` no começo e no fim), em `evidencias/sprint4/` |
 | G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [ ] |
-| G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [ ] |
+| G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [x] `RESPOSTAS.md`, "Declaração de uso de IA" (Sprint 4); `docs/sprint4/DEFESA.md` |
 | G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #1 |
 | G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [x] os nomes do 2PC no `docker compose logs` (`fase4-falhas.md`) e `NUVEM_EVENTO_PUBLICADO`/`NUVEM_PUBLICACAO_FALHOU` (`docs/sprint4/e2e/fase5-nuvem.md`, `nuvem-fora-do-ar.png`) |
-| G11 | Tabela "comando do roteiro → comando deste projeto" (JWT, corpo da conta, `$env:TOKEN_INTERNO`) para o professor repetir as tarefas | DECISOES | 7 | [ ] |
+| G11 | Tabela "comando do roteiro → comando deste projeto" (JWT, corpo da conta, `$env:TOKEN_INTERNO`) para o professor repetir as tarefas | DECISOES | 7 | [x] `RESPOSTAS.md`, Sprint 4, "Comandos do roteiro neste projeto" |
 
 ## NG - O que o sprint deliberadamente não resolve (documentar, não implementar)
 
@@ -104,7 +104,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | D4 | Cenário 4: `coordenador-apos-decidir` → COMMIT entregue após reinício; cliente viu erro | 8.4 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 24-29 (3×, cliente recebeu 200 porque a 2 voltou em ~1 s) e 30-34 (4b: 503 `RESULTADO_INCERTO`, repetição 409 sem mover nada, depois 200 uma vez) |
 | D5 | Cenário 5: bloqueio com coordenador parado (`docker update --restart=no` antes da falha); reserva presa; saque do reservado → 422; termina ao religar | 8.5 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 37-43, log anexo; `bloqueio.png` |
 | D6 | Invariante em todo cenário: soma dos saldos constante e nenhuma reserva presa até 30 s depois que todas as agências voltam | 8 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md`: depois de cada repetição (até 40 s), soma 2000, nenhuma reserva, nenhuma participação PREPARADO e nenhuma coordenação sem confirmar |
-| D7 | Registro no `RESPOSTAS.md` por cenário: feito, esperado, observado (log), invariante | 8.6 | 4 | [~] rascunho completo em `docs/sprint4/RASCUNHO-RESPOSTAS.md` (Parte D); vai para o `RESPOSTAS.md` na Fase 7 |
+| D7 | Registro no `RESPOSTAS.md` por cenário: feito, esperado, observado (log), invariante | 8.6 | 4 | [x] `RESPOSTAS.md`, Sprint 4, Parte D, "Registro por cenário (8.6)" |
 | D8 | Divergências do roteiro investigadas e documentadas | 8.6 | 4 | [x] DECISOES, "Observações sobre o próprio roteiro" (8.2/8.3 caminho da decisão, 8.3/8.4 o que o cliente vê, 8.5 `--restart=no`); RASCUNHO Parte D |
 | D9 | `participante-antes-de-aplicar` também exercitado (ponto da tabela da seção 8) | 8 | 4 | [x] `docs/sprint4/e2e/fase4-falhas.md` 35-36 e log anexo |
 
@@ -169,13 +169,13 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Pergunta | Seção | Rascunho na fase | Status |
 |---|---|---|---|---|
-| Q-A1..A4 | Temporário+rename; volume removido; relógio não persistido; limites do token | 5.10 | 1 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte A) |
-| Q-B1..B4 | Gravar antes do SIM; idempotência; não abortar sozinho; reserva | 6.6 | 2 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte B) |
-| Q-C1..C4 | Decisão antes de comunicar; aborto presumido; coordenador = participante; 2PC × Sprint 2 | 7.4 | 3 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte C) |
-| Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte D) |
-| Q-E0 | Tarefa 9.2: o que cada agência mostra, quem é o coordenador, que estados aparecem (depois de uma transferência e no bloqueio) | 9.2 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte E) |
-| Q-E1..E2 | Limpeza do estado; vetor × horário de parede | 9.3 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte E) |
-| Q-F1..F5 | Idempotência da Lambda; `batchItemFailures`; outbox; containers × serverless; emulador × AWS real | 10.7 | 5 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte F) |
+| Q-A1..A4 | Temporário+rename; volume removido; relógio não persistido; limites do token | 5.10 | 1 | [x] `RESPOSTAS.md`, Sprint 4, Parte A |
+| Q-B1..B4 | Gravar antes do SIM; idempotência; não abortar sozinho; reserva | 6.6 | 2 | [x] `RESPOSTAS.md`, Sprint 4, Parte B |
+| Q-C1..C4 | Decisão antes de comunicar; aborto presumido; coordenador = participante; 2PC × Sprint 2 | 7.4 | 3 | [x] `RESPOSTAS.md`, Sprint 4, Parte C |
+| Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [x] `RESPOSTAS.md`, Sprint 4, Parte D |
+| Q-E0 | Tarefa 9.2: o que cada agência mostra, quem é o coordenador, que estados aparecem (depois de uma transferência e no bloqueio) | 9.2 | 4 | [x] `RESPOSTAS.md`, Sprint 4, Parte E, "Tarefa 9.2" |
+| Q-E1..E2 | Limpeza do estado; vetor × horário de parede | 9.3 | 4 | [x] `RESPOSTAS.md`, Sprint 4, Parte E |
+| Q-F1..F5 | Idempotência da Lambda; `batchItemFailures`; outbox; containers × serverless; emulador × AWS real | 10.7 | 5 | [x] `RESPOSTAS.md`, Sprint 4, Parte F |
 
 ## CM - Commits pedidos pelo roteiro
 
@@ -193,8 +193,8 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Item | Status |
 |---|---|---|
-| DOC1 | `docs/sprint4/` (ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA, e2e) | [~] ROTEIRO, REQUISITOS, DECISOES, AMBIENTE e `e2e/` existem; falta o DEFESA (Fase 7) |
-| DOC2 | `RESPOSTAS.md` com a seção Sprint 4 no topo (funcionalidade, respostas, cenários, desvios, regressão, dívidas, declaração de IA) | [ ] |
+| DOC1 | `docs/sprint4/` (ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA, e2e) | [x] `docs/sprint4/`: ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA e `e2e/` |
+| DOC2 | `RESPOSTAS.md` com a seção Sprint 4 no topo (funcionalidade, respostas, cenários, desvios, regressão, dívidas, declaração de IA) | [x] `RESPOSTAS.md`, seção Sprint 4 no topo |
 | DOC3 | README atualizado (como subir com Docker e LocalStack) | [ ] |
 | DOC4 | `evidencias/sprint4/README.md` (como cada print foi gerado, plataforma) | [ ] |
 | DOC5 | `agencia/demo-sprint4.ps1` (Windows e Linux) | [ ] |
