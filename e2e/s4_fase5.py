@@ -321,6 +321,9 @@ def roteiro(rel: Relatorio) -> None:
 
 def main(caminho: str | None) -> int:
     os.environ["SNS_TOPIC_ARN"] = TOPICO  # como no item 1 da tarefa (no .env do aluno)
+    # A Parte F é testada no modo do roteiro (melhor esforço): com o outbox (a
+    # funcionalidade adicional, padrão OUTBOX=1) o item 8 teria outra resposta.
+    os.environ["OUTBOX"] = "0"
     rel = Relatorio("E2E Sprint 4 - Fase 5 (Parte F): nuvem local com LocalStack", ambiente="docs/sprint4/AMBIENTE.md")
     try:
         roteiro(rel)

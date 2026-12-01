@@ -19,6 +19,11 @@
 > 5. Comprovante de uma transferência:
 >    `Invoke-RestMethod http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes/<txId>`
 >    (o `txId` vem na resposta da transferência; a 1ª execução da Lambda leva alguns segundos).
+> 6. **Funcionalidade adicional (padrão outbox), ligada por padrão.** Se a nuvem estiver fora, a agência
+>    guarda o evento do comprovante e o reenvia sozinha quando ela voltar: o comprovante aparece
+>    depois do `init.sh`, sem repetir a transferência. O `agencia/transacoes.py` mostra o que está
+>    pendente (`[outbox] ...`). Para o modo do roteiro (item 8 da tarefa 10.6: o comprovante se perde),
+>    ponha `OUTBOX=0` no `.env` e rode o `up -d` de novo.
 >
 > Depois de mudar o `.env`, rode o `up -d` de novo: um `restart` não relê o `.env`. Detalhes e
 > desvios do roteiro: [`docs/sprint4/DECISOES.md`](docs/sprint4/DECISOES.md), seção "Parte F".

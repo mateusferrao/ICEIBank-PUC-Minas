@@ -286,13 +286,15 @@ NUVEM = ["-f", "docker-compose.yml", "-f", "e2e/validacao/compose.nuvem.yml", "-
 API_COMPROVANTES = "http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes"
 
 
-def _nuvem_do_zero() -> None:
+def _nuvem_do_zero(outbox: str = "0") -> None:
     """Sobe agências + LocalStack (o override de validação só existe aqui, fora da
     tela), cria os recursos com o init.sh e as contas 0 e 1."""
     import httpx
 
     from compose import login, url
     os.environ["SNS_TOPIC_ARN"] = "arn:aws:sns:us-east-1:000000000000:iceibank-transferencias-concluidas"
+    # Prints da Parte F no modo do roteiro (OUTBOX=0); o da funcionalidade adicional, com o outbox.
+    os.environ["OUTBOX"] = outbox
     compose("down", "-v", "--remove-orphans", checar=False)
     compose(*NUVEM, "down", "-v", "--remove-orphans", checar=False)
     subprocess.run(["pwsh", "-NoProfile", "-File", "serverless/empacotar.ps1"], cwd=RAIZ, capture_output=True)
@@ -363,7 +365,7 @@ def fase6() -> None:
     """Funcionalidade adicional (outbox): LocalStack parado -> a transferência
     conclui e o evento fica pendente no outbox -> LocalStack de volta + init.sh ->
     o comprovante aparece sozinho."""
-    _nuvem_do_zero()
+    _nuvem_do_zero(outbox="1")
     capturar("funcionalidade-adicional", largura_ps="132x72+0+0", fs=10, espera=80,
              logs="agencia-2 2>&1 | grep --line-buffered -E 'NUVEM_|nuvem:'", script=r"""
 Cmd 'Get-Date'
