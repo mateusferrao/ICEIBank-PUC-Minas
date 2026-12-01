@@ -223,8 +223,10 @@ def roteiro(rel: Relatorio) -> None:
                    "reiniciou, recuperar() registrou 2PC_ABORTO_PRESUMIDO e as reservas foram liberadas",
                    st in (0, 422, 503) and motivo_ok and votaram and voltou and presumido and liberou,
                    f"resposta {st} {str(corpo)[:120]}; reservado logo depois: {reservado_durante}; caminho na 0: "
-                   + ("consulta (2PC_RESOLVIDA_POR_CONSULTA)" if "2PC_RESOLVIDA_POR_CONSULTA" in tipos_desde(0, ev0)
-                      else "reentrega da coordenadora (2PC_ABORT_APLICADO)"))
+                   + ("consulta do próprio participante (2PC_RESOLVIDA_POR_CONSULTA)"
+                      if "2PC_RESOLVIDA_POR_CONSULTA" in tipos_desde(0, ev0)
+                      else "2PC_ABORT_APLICADO sem consulta própria: a decisão veio da resposta à agência de entrada "
+                           "(a 0, regra T7) ou da reentrega; o log anexo mostra qual"))
         invariante(rel, f"cenário 3 ({n}/3)", total)
         if n == 1:
             trecho(rel, "Log do cenário 3 (repetição 1)", desde, corpo.get("txId") if isinstance(corpo, dict) else None)

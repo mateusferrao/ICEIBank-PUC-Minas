@@ -152,7 +152,7 @@ async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
         "txId": tx_id, "resultado": decisao,
         "motivos": [MOTIVO_ABORTO_PRESUMIDO] if presumido else [],
         "codigos": ["ABORTO_PRESUMIDO"] if presumido else [],
-        "coordenador": agencia, "consultadoNaCoordenadora": True}
+        "coordenador": agencia, "consultadoNaCoordenadora": True, "vetorDecisao": dados.get("vetorEnvio")}
 
 
 async def _esperar_decisao(estado, agencia: int, tx_id: str, impressao: list) -> tuple[int, dict] | None:
@@ -171,7 +171,8 @@ def aplicar_decisao_local(estado, corpo: dict) -> None:
     if corpo.get("resultado") in ("COMMIT", "ABORT") and corpo.get("coordenador") is not None:
         if any(p["estado"] == "PREPARADO" for p in estado.participante.da_transacao(corpo["txId"])):
             estado.participante.decidir({"txId": corpo["txId"], "decisao": corpo["resultado"],
-                                         "coordenador": corpo["coordenador"]})
+                                         "coordenador": corpo["coordenador"],
+                                         "vetorEnvio": corpo.get("vetorDecisao")})
 
 
 def montar_resposta(estado, status: int, corpo: dict, id_origem: int) -> tuple[int, dict]:

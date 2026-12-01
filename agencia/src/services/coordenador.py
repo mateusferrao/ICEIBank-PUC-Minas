@@ -107,6 +107,10 @@ class Coordenador:
             "codigos": codigos,
             "pendentesDeConfirmacao": [p["agencia"] for p in coord["participantes"] if not p.get("confirmou")],
             "coordenador": self.id,
+            # Vetor do evento da decisão: quem aplicar a decisão a partir desta
+            # resposta (agência de entrada, regra T7) funde o vetor antes, e a
+            # aplicação fica causalmente depois da decisão no log.
+            "vetorDecisao": coord.get("vetorDecisao"),
         }
 
     # ------------------------------------------------------------- coordenar
@@ -335,6 +339,8 @@ class Coordenador:
                     "impressao": coord.get("impressao")}
         if coord.get("presumido"):
             resposta["presumido"] = True
+        if coord.get("vetorDecisao"):
+            resposta["vetorEnvio"] = coord["vetorDecisao"]  # o participante em dúvida funde (ver acima)
         if coord.get("coordenadaPor") is not None:
             # Esta agência só abortou o que estava ligado a ela; o resultado da
             # transferência é o da coordenadora dona.

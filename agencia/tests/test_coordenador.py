@@ -234,6 +234,34 @@ def test_coordenador_cai_depois_de_decidir_commit_e_entrega_ao_voltar(queda):
     rodar(cenario)
 
 
+def test_decisao_aplicada_pela_agencia_de_entrada_fica_causalmente_depois_da_decisao(queda):
+    """Revisão da Fase 4 (log do cenário 8.4): a agência de entrada aplica a
+    decisão que soube pelo /2pc/status (regra T7). O vetor do evento aplicado
+    tem que ser >= o vetor da decisão na coordenadora; antes, o status não
+    levava vetor e as duas apareciam como concorrentes no log."""
+    from src.controllers.transferencias_controller import _perguntar_status, montar_resposta
+    devagar = {"coordenador": {"intervalo_reentrega": 60}, "participante": {"idade_minima": 60}}
+
+    async def cenario(rede):
+        await subir_tres(rede, opcoes_2pc=devagar)  # sem reentrega nem consulta: só a agência de entrada aplica
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        queda.setattr(falhas, "ponto_ativo", lambda i: "coordenador-apos-decidir" if i == 2 else "")
+        with pytest.raises(falhas.QuedaInjetada):
+            await rede.apps[2].state.coordenador.coordenar(tx_id="t-vetor", id_origem=0, id_destino=1, valor=10,
+                                                           usuario="ana")
+        await rede.derrubar(2)
+        await rede.subir(2, opcoes_2pc=devagar)
+        impressao = rede.apps[2].state.coordenador._coordenacoes["t-vetor"]["impressao"]
+        status, corpo = await _perguntar_status(rede.apps[0].state, 2, "t-vetor", impressao)
+        assert status == 200
+        montar_resposta(rede.apps[0].state, status, corpo, 0)
+        decisao = rede.eventos(2, "2PC_DECISAO_COMMIT")[-1]["timestampVetorial"]
+        aplicado = rede.eventos(0, "2PC_COMMIT_APLICADO")[-1]["timestampVetorial"]
+        assert all(a >= d for a, d in zip(aplicado, decisao)), (aplicado, decisao)
+    rodar(cenario)
+
+
 def test_status_desconhecida_aborta_e_em_votacao_esta_em_andamento():
     async def cenario(rede):
         await subir_tres(rede)
