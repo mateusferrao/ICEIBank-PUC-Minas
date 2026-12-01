@@ -20,11 +20,11 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | G3 | Backend dos Sprints 1-3 reorganizado, não descartado (login, JWT, posse, sync, Bully, renúncia continuam) | 4 | todas | [x] regressões da Fase 3: S1/S2 34/34, Bully 22/22, sync 19/19, renúncia 33/33, frontend 17/17, app 32/32, offline 36/36 (`docs/sprint4/e2e/fase3-regressao-*.md`) |
 | G4 | JWT continua nas rotas públicas | 4.1 | 1 | [x] JWT continua nas rotas de conta (`docs/sprint4/e2e/fase1-parte-a.md` #3; `tests/test_auth.py`) |
 | G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
-| G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [~] 9 de 13 prints reais (Linux, `Get-Date` no começo e no fim): `evidencias/sprint4/`; faltam os 4 da Parte F (Fase 5) |
+| G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [~] 13 de 13 prints do roteiro reais (Linux, `Get-Date` no começo e no fim) em `evidencias/sprint4/`; falta o da funcionalidade adicional (Fase 6) |
 | G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [ ] |
 | G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [ ] |
 | G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #1 |
-| G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [~] os nomes do 2PC aparecem no `docker compose logs` (trechos anexos em `docs/sprint4/e2e/fase4-falhas.md`); os `NUVEM_*` chegam na Fase 5 |
+| G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [x] os nomes do 2PC no `docker compose logs` (`fase4-falhas.md`) e `NUVEM_EVENTO_PUBLICADO`/`NUVEM_PUBLICACAO_FALHOU` (`docs/sprint4/e2e/fase5-nuvem.md`, `nuvem-fora-do-ar.png`) |
 | G11 | Tabela "comando do roteiro → comando deste projeto" (JWT, corpo da conta, `$env:TOKEN_INTERNO`) para o professor repetir as tarefas | DECISOES | 7 | [ ] |
 
 ## NG - O que o sprint deliberadamente não resolve (documentar, não implementar)
@@ -119,15 +119,15 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| F1 | Publicação da decisão no SNS, melhor esforço, timeout curto, só com `SNS_TOPIC_ARN`; `NUVEM_EVENTO_PUBLICADO` / `NUVEM_PUBLICACAO_FALHOU` | 10.3 | 5 | [ ] |
-| F2 | Lambda `gerar-comprovante` em Node (`index.mjs` do roteiro, runtime nodejs20.x): S3 + DynamoDB condicional + `batchItemFailures`; `valor` em reais | 10.4 | 5 | [ ] |
-| F3 | `localstack/init.sh` idempotente (pode rodar de novo) e com fim de linha LF: tópico, fila, inscrição raw, bucket, tabela, papel, as **duas** funções, event source mapping e o API Gateway da 2ª função | 10.5 | 5 | [ ] |
-| F4 | Serviço `localstack` no compose (profile `nuvem`, socket Docker, scripts, build) | 5.7, 10.5 | 5 | [ ] |
-| F5 | Empacotamento dos dois `.zip` (Windows e Linux) | 10.6 | 5 | [ ] |
-| F6 | Comprovante de COMMIT e de ABORT no S3 e no DynamoDB | 10.6 | 5 | [ ] |
-| F7 | 2ª Lambda `consultar-comprovante` (Python), lê DynamoDB e/ou S3, 404 se não existe, atrás de API Gateway do LocalStack (sem erro com `Decimal`); testada com txId real | 10.6 | 5 | [ ] |
-| F8 | LocalStack parado: transferência conclui; `NUVEM_PUBLICACAO_FALHOU`; responder se o comprovante existe ao voltar. No modo do roteiro (melhor esforço, `OUTBOX=0`) não existe; com o outbox (extra) existe. As duas respostas são mostradas | 10.6 | 5-6 | [ ] |
-| F9 | Cenários 2 e 3 da Parte D repetidos com SNS ativo, sem regressão | 10.6 | 5 | [ ] |
+| F1 | Publicação da decisão no SNS, melhor esforço, timeout curto, só com `SNS_TOPIC_ARN`; `NUVEM_EVENTO_PUBLICADO` / `NUVEM_PUBLICACAO_FALHOU` | 10.3 | 5 | [x] `agencia/src/services/eventos_nuvem.py` (thread, timeouts de 2 s, sem nova tentativa, só com `SNS_TOPIC_ARN`); `tests/test_eventos_nuvem.py`; `docs/sprint4/e2e/fase5-nuvem.md` (publicado, LocalStack parado e pausado) |
+| F2 | Lambda `gerar-comprovante` em Node (`index.mjs` do roteiro, runtime nodejs20.x): S3 + DynamoDB condicional + `batchItemFailures`; `valor` em reais | 10.4 | 5 | [x] `serverless/gerar-comprovante/index.mjs` (igual ao do roteiro); `batchItemFailures` provado invocando a Lambda com um lote de 2 registros (`docs/sprint4/e2e/fase5-nuvem.md`) |
+| F3 | `localstack/init.sh` idempotente (pode rodar de novo) e com fim de linha LF: tópico, fila, inscrição raw, bucket, tabela, papel, as **duas** funções, event source mapping e o API Gateway da 2ª função | 10.5 | 5 | [x] `localstack/init.sh` (LF por `.gitattributes`; roda de novo sem erro, recria o API incompleto, confere os `.zip`); `docs/sprint4/e2e/fase5-nuvem.md`: duas execuções seguidas, sem duplicar a inscrição |
+| F4 | Serviço `localstack` no compose (profile `nuvem`, socket Docker, scripts, build) | 5.7, 10.5 | 5 | [x] `docker-compose.yml` (profile `nuvem`, socket, `/scripts`, `/serverless`); `localstack-saude.png` |
+| F5 | Empacotamento dos dois `.zip` (Windows e Linux) | 10.6 | 5 | [~] `serverless/empacotar.ps1`, executado no PowerShell 7 em Linux (`docs/sprint4/e2e/fase5-nuvem.md`); no Windows PowerShell 5.1 não foi executado aqui (usa só `Compress-Archive`, que existe nele) |
+| F6 | Comprovante de COMMIT e de ABORT no S3 e no DynamoDB | 10.6 | 5 | [x] `docs/sprint4/e2e/fase5-nuvem.md` itens 5 e 6; `comprovante-s3-dynamo.png` |
+| F7 | 2ª Lambda `consultar-comprovante` (Python), lê DynamoDB e/ou S3, 404 se não existe, atrás de API Gateway do LocalStack (sem erro com `Decimal`); testada com txId real | 10.6 | 5 | [x] `serverless/consultar-comprovante/lambda_function.py`; `tests/test_consultar_comprovante.py` (Decimal, 404, 400, 503, 500); `docs/sprint4/e2e/fase5-nuvem.md` item 7; `api-comprovante.png` |
+| F8 | LocalStack parado: transferência conclui; `NUVEM_PUBLICACAO_FALHOU`; responder se o comprovante existe ao voltar. No modo do roteiro (melhor esforço, `OUTBOX=0`) não existe; com o outbox (extra) existe. As duas respostas são mostradas | 10.6 | 5-6 | [~] modo do roteiro (melhor esforço): transferência concluída, `NUVEM_PUBLICACAO_FALHOU` e comprovante inexistente depois (`docs/sprint4/e2e/fase5-nuvem.md` item 8, `nuvem-fora-do-ar.png`); a resposta com o outbox vem na Fase 6 |
+| F9 | Cenários 2 e 3 da Parte D repetidos com SNS ativo, sem regressão | 10.6 | 5 | [x] `docs/sprint4/e2e/fase5-nuvem.md` item 10: cenários 2 e 3, 3 vezes cada, com o SNS ativo e o invariante; comprovantes ABORT no 2, nenhum no 3 |
 
 ## X - Funcionalidade adicional (seção 2.1)
 
@@ -158,10 +158,10 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | EV7 | `falha-coordenador.png` | 8.3 | 4 | [x] `evidencias/sprint4/falha-coordenador.png` |
 | EV8 | `bloqueio.png` | 8.5 | 4 | [x] `evidencias/sprint4/bloqueio.png` |
 | EV9 | `transacoes-js.png` (saída do `transacoes.py`) | 9.2 | 4 | [x] `evidencias/sprint4/transacoes-js.png` (durante o bloqueio e depois de um COMMIT) |
-| EV10 | `localstack-saude.png` | 10.6 | 5 | [ ] |
-| EV11 | `comprovante-s3-dynamo.png` | 10.6 | 5 | [ ] |
-| EV12 | `api-comprovante.png` | 10.6 | 5 | [ ] |
-| EV13 | `nuvem-fora-do-ar.png` | 10.6 | 5 | [ ] |
+| EV10 | `localstack-saude.png` | 10.6 | 5 | [x] `evidencias/sprint4/localstack-saude.png` |
+| EV11 | `comprovante-s3-dynamo.png` | 10.6 | 5 | [x] `evidencias/sprint4/comprovante-s3-dynamo.png` |
+| EV12 | `api-comprovante.png` | 10.6 | 5 | [x] `evidencias/sprint4/api-comprovante.png` |
+| EV13 | `nuvem-fora-do-ar.png` | 10.6 | 5 | [x] `evidencias/sprint4/nuvem-fora-do-ar.png` |
 | EV14 | `funcionalidade-adicional.png` (outbox) | 2.1 | 6 | [ ] |
 | EV15 | Vídeo real com legendas + roteiro de falas (S4-D11) | DECISOES | 7 | [ ] |
 
@@ -175,7 +175,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte D) |
 | Q-E0 | Tarefa 9.2: o que cada agência mostra, quem é o coordenador, que estados aparecem (depois de uma transferência e no bloqueio) | 9.2 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte E) |
 | Q-E1..E2 | Limpeza do estado; vetor × horário de parede | 9.3 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte E) |
-| Q-F1..F5 | Idempotência da Lambda; `batchItemFailures`; outbox; containers × serverless; emulador × AWS real | 10.7 | 5 | [ ] |
+| Q-F1..F5 | Idempotência da Lambda; `batchItemFailures`; outbox; containers × serverless; emulador × AWS real | 10.7 | 5 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte F) |
 
 ## CM - Commits pedidos pelo roteiro
 
@@ -186,7 +186,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | CM3 | `feat(2pc): coordenador com decisao duravel, reentrega e aborto presumido` | Parte C | 7.3 | [x] |
 | CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [x] |
 | CM5 | `feat(observabilidade): script de estado das transacoes 2pc` | Parte E | 9.2 | [x] 1828850 |
-| CM6 | `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb` | Parte F | 10.6 | [ ] |
+| CM6 | `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb` | Parte F | 10.6 | [x] commit que fecha a Fase 5 (a parte foi feita em commits menores antes; ver DECISOES, "Commits da Parte F") |
 | CM7 | commit próprio da funcionalidade adicional (outbox) | 2.1 | 2.1 | [ ] |
 
 ## DOC - Documentação

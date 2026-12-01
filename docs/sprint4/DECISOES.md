@@ -199,7 +199,7 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
   Ele também cria o que a tarefa 10.6.7 pede e o roteiro não traz pronto: a 2ª função e o API Gateway REST. A API ganha o id fixo `iceibank` pela tag `_custom_id_` do LocalStack (documentação "API Gateway", custom IDs), para a URL do comprovante não mudar a cada vez que o LocalStack sobe: `http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes/<txId>`.
 - **`consultar-comprovante`** (S4-D7, Python), sem código de exemplo no roteiro. Responde:
   - **200** com `{txId, indice, comprovante}`: o índice do DynamoDB e o JSON completo do S3. Se o índice existe e o JSON não, devolve `comprovante: null` em vez de falhar;
-  - **404** com `erro` e uma observação: o comprovante leva alguns segundos para ser gerado, e na 1ª execução da Lambda foram cerca de 9 s;
+  - **404** com `erro` e uma observação: o comprovante leva alguns segundos para ser gerado; na 1ª execução da Lambda foram 7 a 9 s nas execuções do E2E;
   - **400** para um txId fora do formato (letras, números e hífen, até 100 caracteres), sem consultar nada.
 
   O campo de erro é `erro`, e não o `detail` das agências, porque a resposta vem da nuvem e não da API das agências.

@@ -368,6 +368,8 @@ Execução real: `e2e/s4_fase5.py`, com as 3 agências e o LocalStack 2026.11.1 
 
 Na AWS real, o segundo motivo não existe, mas o primeiro sim. É exatamente o que a funcionalidade adicional (outbox) resolve.
 
+O E2E também mostra que a publicação não segura a transferência quando a nuvem **responde devagar**. Com o LocalStack congelado (`docker compose pause`), ele aceita a conexão e não responde. A transferência respondeu em 0,17 s, e a publicação desistiu sozinha com `ReadTimeoutError` 2,4 s depois: é o timeout de leitura de 2 s, sem nova tentativa.
+
 ### Perguntas (10.7)
 
 **1. Onde a `gerar-comprovante` é idempotente? Um cenário concreto de mensagem repetida.**
@@ -419,7 +421,7 @@ Essa é a funcionalidade adicional deste sprint (Fase 6).
 |---|---|---|
 | Estado | Precisa de estado durável local (arquivo de estado, relógio, votos) e de memória entre requisições (Bully, heartbeat) | Sem estado: o que importa fica no S3 e no DynamoDB |
 | Execução | Processo sempre no ar, com endereço fixo, porque participantes perguntam `/2pc/status` à coordenadora gravada | Roda só quando chega mensagem; escala por mensagem; custo por uso |
-| Latência | Baixa e previsível, no caminho crítico do cliente | A partida a frio não importa, porque está fora do caminho crítico. A 1ª execução levou 9,4 s da transferência até o comprovante no S3 (relatório) |
+| Latência | Baixa e previsível, no caminho crítico do cliente | A partida a frio não importa, porque está fora do caminho crítico. A 1ª execução levou 7,0 s da transferência até o comprovante no S3 (relatório; 9,4 s numa execução anterior) |
 | Operação | Três réplicas, eleição, volumes, `restart: on-failure` | Nada para gerenciar; o provedor escala |
 
 O 2PC seria uma má ideia numa função serverless:

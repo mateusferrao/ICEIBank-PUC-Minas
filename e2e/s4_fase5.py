@@ -237,7 +237,7 @@ def roteiro(rel: Relatorio) -> None:
     lote = {"Records": [{"messageId": "msg-ruim", "body": "isto nao e json"},
                         {"messageId": "msg-boa", "body": json.dumps({**evento, "txId": tx_direto})}]}
     compose("exec", "-T", "localstack", "awslocal", "lambda", "invoke", "--function-name", "gerar-comprovante",
-            "--cli-binary-format", "raw-in-base64-out", "--payload", json.dumps(lote), "/tmp/resposta-lote.json",
+            "--payload", json.dumps(lote), "/tmp/resposta-lote.json",  # AWS CLI v1 na imagem: payload em texto
             checar=False)
     resposta = compose("exec", "-T", "localstack", "cat", "/tmp/resposta-lote.json", checar=False)
     try:
