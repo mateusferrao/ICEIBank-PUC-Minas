@@ -355,3 +355,88 @@ Nenhum vetor é menor ou igual ao outro (4 > 0 na primeira posição, 0 < 4 na s
 O vetor também denunciou um defeito real desta fase. Antes da correção do relógio, a agência de entrada aplicava a decisão que soube pelo `/2pc/status` sem fundir o vetor da coordenadora. O log mostrava `2PC_COMMIT_APLICADO [102, 129, 231]` concorrente com a `2PC_DECISAO_COMMIT [101, 132, 235]` que ele aplicava. Pelo horário, estava tudo em ordem; pelo vetor, a relação de causa tinha sumido. Depois da correção, no mesmo cenário: `[97, 109, 228]` ≥ `[91, 104, 228]`.
 
 Os horários de parede de máquinas diferentes podem estar dessincronizados (aqui, todos os containers usam o relógio do mesmo host), e não dizem quem viu o quê. O vetor diz.
+
+## Parte F - seções 10.6 e 10.7
+
+Execução real: `e2e/s4_fase5.py`, com as 3 agências e o LocalStack 2026.11.1 (licença ativada com o token da conta) em `docker compose --profile nuvem`. Relatório: `docs/sprint4/e2e/fase5-nuvem.md`. Prints: `localstack-saude.png`, `comprovante-s3-dynamo.png`, `api-comprovante.png`, `nuvem-fora-do-ar.png`.
+
+### Tarefa 10.6, item 8: o comprovante da transferência feita com o LocalStack parado existe?
+
+**Não.** A transferência concluiu normalmente: 200 COMMIT em 0,04 s (`nuvem-fora-do-ar.png`, `Measure-Command`), e a coordenadora registrou `NUVEM_PUBLICACAO_FALHOU {'erro': 'EndpointConnectionError'}`. Depois de subir o LocalStack e rodar o `init.sh` de novo, a API respondeu **404** para esse txId. Há dois motivos:
+- **A publicação é melhor esforço.** O evento foi tentado uma vez, falhou, e ninguém tenta de novo: a recuperação não republica, e não existe fila do lado da agência.
+- **O LocalStack não guarda estado entre reinícios.** Até os comprovantes de antes da parada sumiram (404). O E2E também confere isso.
+
+Na AWS real, o segundo motivo não existe, mas o primeiro sim. É exatamente o que a funcionalidade adicional (outbox) resolve.
+
+### Perguntas (10.7)
+
+**1. Onde a `gerar-comprovante` é idempotente? Um cenário concreto de mensagem repetida.**
+
+No `PutCommand` do DynamoDB, com `ConditionExpression: 'attribute_not_exists(txId)'` (`serverless/gerar-comprovante/index.mjs`):
+- se o índice daquele txId já existe, a gravação falha com `ConditionalCheckFailedException`, que é ignorada;
+- o `PutObject` do S3 usa a chave `comprovantes/<txId>.json`, então repetir só regrava o mesmo arquivo.
+
+O comprovante continua um só por txId.
+
+Cenário concreto: a Lambda grava o S3 e o DynamoDB e cai (ou estoura o tempo) antes de devolver o resultado ao SQS. A mensagem volta a ficar visível depois do *visibility timeout* e é entregue de novo. O mesmo acontece se o SNS entregar duas vezes à fila, ou se a coordenadora publicar duas vezes.
+
+No E2E, o mesmo evento foi publicado mais duas vezes no SNS:
+- o índice do DynamoDB ficou igual, com o `emitidoEm` da 1ª vez, e a tabela continuou com 2 itens;
+- o JSON do S3 foi regravado (o `emitidoEm` dele mudou), porque o `PutObject` não é condicional.
+
+**2. Por que `batchItemFailures` em vez de lançar uma exceção? O que aconteceria com as outras mensagens do lote?**
+
+Se a função lança uma exceção, o SQS considera que **o lote inteiro** falhou: todas as mensagens voltam para a fila e são entregues de novo, inclusive as que já tinham sido gravadas. Isso tem dois efeitos:
+- as mensagens boas são processadas de novo (inofensivo só porque a função é idempotente);
+- uma única mensagem "envenenada" faz o lote inteiro falhar a cada tentativa, atrasando as boas que caem no mesmo lote.
+
+Com `batchItemFailures` (e `--function-response-types ReportBatchItemFailures` no `init.sh`), só os `messageId` listados voltam para a fila.
+
+No E2E foi mandado um lote com uma mensagem que não é JSON e uma válida:
+- a válida foi gravada no DynamoDB;
+- só a inválida ficou na fila;
+- o log da Lambda mostrou "falha ao processar".
+
+Sem uma fila de mensagens mortas (DLQ, com `maxReceiveCount`), a inválida voltaria para sempre. Num sistema real, a fila precisaria de uma DLQ.
+
+**3. A coordenadora cai depois de gravar a decisão e antes de publicar: o comprovante nunca é gerado. É aceitável? Como o outbox resolveria?**
+
+Para um banco, não é aceitável: o cliente fica sem comprovante de uma transferência que aconteceu. Na Fase 5 isso foi observado de duas formas:
+- com o LocalStack parado (item 8), o evento se perdeu;
+- nos cenários 3 da Parte D, repetidos com o SNS ativo, o aborto presumido decidido pela recuperação não é publicado. Os 3 txIds ficaram **sem comprovante** (404).
+
+O **padrão outbox** faz o evento ser parte da mesma gravação atômica da decisão:
+- `coordenador._decidir` já grava, **no mesmo `salvar()`**, a decisão e uma entrada `outbox[txId]` com o evento e o estado PENDENTE;
+- um publicador em segundo plano reenvia cada entrada pendente até o SNS aceitar, e só então a marca como publicada (gravando);
+- ao reiniciar, as entradas pendentes continuam no disco e são publicadas;
+- se o publicador cair entre publicar e marcar, o evento sai de novo, o que é inofensivo porque a Lambda é idempotente (pergunta 1). Isso é "pelo menos uma vez" de ponta a ponta.
+
+Essa é a funcionalidade adicional deste sprint (Fase 6).
+
+**4. Containers × serverless no ICEIBank. Por que o 2PC seria uma má ideia numa função serverless?**
+
+| | Coordenação (containers) | Comprovante (serverless) |
+|---|---|---|
+| Estado | Precisa de estado durável local (arquivo de estado, relógio, votos) e de memória entre requisições (Bully, heartbeat) | Sem estado: o que importa fica no S3 e no DynamoDB |
+| Execução | Processo sempre no ar, com endereço fixo, porque participantes perguntam `/2pc/status` à coordenadora gravada | Roda só quando chega mensagem; escala por mensagem; custo por uso |
+| Latência | Baixa e previsível, no caminho crítico do cliente | A partida a frio não importa, porque está fora do caminho crítico. A 1ª execução levou 9,4 s da transferência até o comprovante no S3 (relatório) |
+| Operação | Três réplicas, eleição, volumes, `restart: on-failure` | Nada para gerenciar; o provedor escala |
+
+O 2PC seria uma má ideia numa função serverless:
+- **Instância efêmera e sem disco durável.** A coordenadora precisa gravar a decisão e, ao voltar, recuperar e reentregar. Uma função que morre não "volta": a próxima invocação é outra instância, sem o arquivo.
+- **Sem endereço estável nem processo contínuo.** Os participantes em dúvida perguntam ao coordenador gravado, e a reentrega roda a cada 3 s. Uma função só existe enquanto atende um evento.
+- **Concorrência.** Várias instâncias da mesma função poderiam coordenar ao mesmo tempo. Não há "a" coordenadora (o Bully existe justamente para isso).
+- **Tempo máximo de execução e partida a frio dentro do caminho crítico.** Isso aumentaria o tempo em que os participantes ficam com dinheiro reservado (o bloqueio).
+
+**5. O LocalStack é um emulador. Um aspecto em que a AWS real se comportaria diferente.**
+
+**Permissões.** Na configuração padrão do LocalStack, as políticas do IAM **não são avaliadas**. A documentação diz: `ENFORCE_IAM` tem padrão `0`, e "IAM policies will have no effect to your requests". Por isso o `init.sh` (como o do roteiro) cria o papel `lambda-role` só com a política de confiança, sem nenhuma permissão, e tudo funciona aqui. Na AWS real:
+- a `gerar-comprovante` levaria `AccessDenied` ao gravar no S3 e no DynamoDB e ao escrever logs;
+- o *event source mapping* não conseguiria ler a fila sem `sqs:ReceiveMessage`/`DeleteMessage`;
+- o SNS **não entregaria** na fila SQS sem uma política na fila permitindo `sqs:SendMessage` ao tópico. Essa falha é silenciosa: a publicação dá certo e nada chega à fila.
+
+Outros pontos que só aparecem na AWS real:
+- a latência e a partida a frio de verdade;
+- os limites e o *throttling* (concorrência da Lambda, tamanho de mensagem);
+- o custo de cada publicação, mensagem, invocação e requisição de API;
+- a URL do API Gateway (`https://<id>.execute-api.<região>.amazonaws.com/<stage>`, sem o `_custom_id_`, que só existe no LocalStack).
