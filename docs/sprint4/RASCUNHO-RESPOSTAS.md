@@ -362,7 +362,9 @@ Execução real: `e2e/s4_fase5.py`, com as 3 agências e o LocalStack 2026.11.1 
 
 ### Tarefa 10.6, item 8: o comprovante da transferência feita com o LocalStack parado existe?
 
-**Não.** A transferência concluiu normalmente: 200 COMMIT em 0,04 s (`nuvem-fora-do-ar.png`, `Measure-Command`), e a coordenadora registrou `NUVEM_PUBLICACAO_FALHOU {'erro': 'EndpointConnectionError'}`. Depois de subir o LocalStack e rodar o `init.sh` de novo, a API respondeu **404** para esse txId. Há dois motivos:
+**Depende do modo.** No modo do roteiro (`OUTBOX=0`, a Parte F como pedida), **não**. Com a funcionalidade adicional (`OUTBOX=1`, o padrão deste projeto), **sim**: ele aparece sozinho depois do `init.sh` (`fase6-outbox.md`, verificações 5 a 13).
+
+**No modo do roteiro: não.** A transferência concluiu normalmente: 200 COMMIT em 0,04 s (`nuvem-fora-do-ar.png`, `Measure-Command`), e a coordenadora registrou `NUVEM_PUBLICACAO_FALHOU {'erro': 'EndpointConnectionError'}`. Depois de subir o LocalStack e rodar o `init.sh` de novo, a API respondeu **404** para esse txId. Há dois motivos:
 - **A publicação é melhor esforço.** O evento foi tentado uma vez, falhou, e ninguém tenta de novo: a recuperação não republica, e não existe fila do lado da agência.
 - **O LocalStack não guarda estado entre reinícios.** Até os comprovantes de antes da parada sumiram (404). O E2E também confere isso.
 
@@ -408,12 +410,18 @@ Para um banco, não é aceitável: o cliente fica sem comprovante de uma transfe
 - nos cenários 3 da Parte D, repetidos com o SNS ativo, o aborto presumido decidido pela recuperação não é publicado. Os 3 txIds ficaram **sem comprovante** (404).
 
 O **padrão outbox** faz o evento ser parte da mesma gravação atômica da decisão:
-- `coordenador._decidir` já grava, **no mesmo `salvar()`**, a decisão e uma entrada `outbox[txId]` com o evento e o estado PENDENTE, sempre que a nuvem está ligada. Na Fase 5, a entrada sai quando o SNS aceita o evento; se a publicação falha, ela fica PENDENTE, mas nada a reenvia ainda;
-- um publicador em segundo plano reenvia cada entrada pendente até o SNS aceitar, e só então a marca como publicada (gravando);
+- `coordenador._decidir` grava, **no mesmo `salvar()`**, a decisão e uma entrada `outbox[txId]` com o evento (estado PENDENTE);
+- um publicador em segundo plano reenvia cada entrada pendente até o SNS aceitar, e só então a apaga (gravando);
 - ao reiniciar, as entradas pendentes continuam no disco e são publicadas;
-- se o publicador cair entre publicar e marcar, o evento sai de novo, o que é inofensivo porque a Lambda é idempotente (pergunta 1). Isso é "pelo menos uma vez" de ponta a ponta.
+- antes de publicar, confere se o tópico tem a fila inscrita, para não publicar "para ninguém" logo depois de o LocalStack reiniciar;
+- se a agência cair entre o SNS aceitar e a entrada sair do disco, o evento sai de novo. Isso é inofensivo porque a Lambda é idempotente (pergunta 1): é "pelo menos uma vez" de ponta a ponta.
 
-Essa é a funcionalidade adicional deste sprint (Fase 6).
+Essa é a funcionalidade adicional deste sprint, e o E2E real (`docs/sprint4/e2e/fase6-outbox.md`, 21/21) mostra os três casos da Fase 5 resolvidos:
+- **LocalStack parado:** os eventos ficam pendentes. O `transacoes.py` mostra `[outbox] 3 evento(s) de comprovante pendente(s)`, e eles continuam pendentes enquanto o tópico não existe ou não tem a fila. Depois do `init.sh`, os 3 comprovantes aparecem sozinhos (verificações 5 a 13).
+- **Coordenadora caiu** depois de gravar a decisão e antes de publicar: ao voltar, o publicador publica (`NUVEM_EVENTO_PUBLICADO ... 'pelo': 'outbox'`), e o comprovante COMMIT aparece (verificação 14).
+- **Aborto presumido da recuperação:** ganha comprovante ABORT (verificação 17).
+
+Cada evento foi publicado uma vez, inclusive com transferências novas no meio da drenagem (verificação 18). Com `OUTBOX=0`, o evento se perde de novo (verificação 20).
 
 **4. Containers × serverless no ICEIBank. Por que o 2PC seria uma má ideia numa função serverless?**
 

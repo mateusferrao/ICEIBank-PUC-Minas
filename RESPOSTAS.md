@@ -112,6 +112,43 @@ da líder.
 
 ---
 
+# Sprint 4: 2PC, containers e nuvem local (LocalStack)
+
+> As respostas das Partes A a F estão em [`docs/sprint4/RASCUNHO-RESPOSTAS.md`](docs/sprint4/RASCUNHO-RESPOSTAS.md) até a versão final desta seção (Fase 7). Requisitos e provas: [`docs/sprint4/REQUISITOS.md`](docs/sprint4/REQUISITOS.md).
+
+## Funcionalidade adicional (Sprint 4): padrão outbox para os comprovantes
+
+**O que faz.** Quando a nuvem (LocalStack) está fora do ar, a agência coordenadora não perde o evento do comprovante. O evento é gravado em disco **junto com a decisão do 2PC**, no mesmo `salvar()`, e um publicador em segundo plano o reenvia ao SNS a cada 3 s, até ele aceitar. Ao voltar a nuvem, o comprovante aparece sozinho, sem ninguém repetir a transferência. Detalhes:
+- **sobrevive a quedas:** o evento continua pendente mesmo se a própria agência cair, porque está no disco;
+- **só publica se o tópico tem a fila inscrita:** logo depois de o LocalStack reiniciar, ele está vazio, e um evento publicado ali iria para ninguém;
+- **aborto presumido também tem comprovante:** a decisão tomada na recuperação da coordenadora agora é publicada;
+- **dá para ver o que está pendente:** o `transacoes.py` mostra `[outbox] N evento(s) de comprovante pendente(s)`;
+- **modo do roteiro:** com `OUTBOX=0`, o comportamento volta a ser o da seção 10.3, com uma tentativa só.
+
+**Por que escolhi.** É a resposta da Pergunta F3. No modo "melhor esforço" do roteiro, o comprovante se perde em três casos que eu observei na Fase 5:
+- a nuvem estava fora na hora;
+- a coordenadora caiu entre gravar a decisão e publicar;
+- a transação teve aborto presumido.
+
+Para um banco, um cliente sem comprovante de uma transferência que aconteceu é um problema real. A solução reaproveita o que o projeto já tinha: a gravação atômica do estado (Parte A) e a Lambda idempotente (Parte F). Com isso, um evento repetido é inofensivo e a entrega fica "pelo menos uma vez" de ponta a ponta.
+
+**Onde está.** O código está em `agencia/src/services/eventos_nuvem.py` (publicador) e em `coordenador._decidir` (evento gravado com a decisão). Os testes estão em `agencia/tests/test_outbox.py`. As decisões e os limites estão em `docs/sprint4/DECISOES.md`, seção "Funcionalidade adicional".
+
+**Evidência.**
+- **Teste de ponta a ponta real**, com o LocalStack: `docs/sprint4/e2e/fase6-outbox.md`, 21/21.
+  - LocalStack parado: 3 transferências ficaram pendentes, continuaram pendentes enquanto o tópico não tinha a fila, e os 3 comprovantes apareceram sozinhos depois do `init.sh`.
+  - Coordenadora caiu antes de publicar: o comprovante saiu depois do reinício.
+  - Aborto presumido: ganhou comprovante.
+  - Cada evento foi publicado uma vez, inclusive com transferências novas no meio.
+  - Com `OUTBOX=0`, o evento se perde, como no roteiro.
+- **Print:** `evidencias/sprint4/funcionalidade-adicional.png`. Ele mostra:
+  - o LocalStack parado e a transferência concluída;
+  - o evento pendente no `transacoes.py`;
+  - o LocalStack de volta e o `init.sh`;
+  - o comprovante na API e o outbox vazio;
+  - à direita, o log da coordenadora (`NUVEM_PUBLICACAO_FALHOU ... pendenteNoOutbox`, depois `NUVEM_EVENTO_PUBLICADO ... 'pelo': 'outbox'`).
+- **Commits próprios:** `feat(extra): publicador do outbox...`, `test(extra): ...`, e o commit que fecha a funcionalidade, `feat(extra): padrao outbox para os eventos de comprovante`.
+
 # Sprint 3: eleição de líder (Bully), app Flutter e offline-first
 
 ## O que mudou em relação ao Sprint 2

@@ -20,7 +20,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | G3 | Backend dos Sprints 1-3 reorganizado, não descartado (login, JWT, posse, sync, Bully, renúncia continuam) | 4 | todas | [x] regressões da Fase 3: S1/S2 34/34, Bully 22/22, sync 19/19, renúncia 33/33, frontend 17/17, app 32/32, offline 36/36 (`docs/sprint4/e2e/fase3-regressao-*.md`) |
 | G4 | JWT continua nas rotas públicas | 4.1 | 1 | [x] JWT continua nas rotas de conta (`docs/sprint4/e2e/fase1-parte-a.md` #3; `tests/test_auth.py`) |
 | G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
-| G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [~] 13 de 13 prints do roteiro reais (Linux, `Get-Date` no começo e no fim) em `evidencias/sprint4/`; falta o da funcionalidade adicional (Fase 6) |
+| G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [x] 13 prints do roteiro + `funcionalidade-adicional.png`, reais (Linux, `Get-Date` no começo e no fim), em `evidencias/sprint4/` |
 | G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [ ] |
 | G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [ ] |
 | G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #1 |
@@ -126,15 +126,15 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | F5 | Empacotamento dos dois `.zip` (Windows e Linux) | 10.6 | 5 | [~] `serverless/empacotar.ps1`, executado no PowerShell 7 em Linux (`docs/sprint4/e2e/fase5-nuvem.md`); no Windows PowerShell 5.1 não foi executado aqui (usa só `Compress-Archive`, que existe nele) |
 | F6 | Comprovante de COMMIT e de ABORT no S3 e no DynamoDB | 10.6 | 5 | [x] `docs/sprint4/e2e/fase5-nuvem.md` itens 5 e 6; `comprovante-s3-dynamo.png` |
 | F7 | 2ª Lambda `consultar-comprovante` (Python), lê DynamoDB e/ou S3, 404 se não existe, atrás de API Gateway do LocalStack (sem erro com `Decimal`); testada com txId real | 10.6 | 5 | [x] `serverless/consultar-comprovante/lambda_function.py`; `tests/test_consultar_comprovante.py` (Decimal, 404, 400, 503, 500); `docs/sprint4/e2e/fase5-nuvem.md` item 7; `api-comprovante.png` |
-| F8 | LocalStack parado: transferência conclui; `NUVEM_PUBLICACAO_FALHOU`; responder se o comprovante existe ao voltar. No modo do roteiro (melhor esforço, `OUTBOX=0`) não existe; com o outbox (extra) existe. As duas respostas são mostradas | 10.6 | 5-6 | [~] modo do roteiro (melhor esforço): transferência concluída, `NUVEM_PUBLICACAO_FALHOU` e comprovante inexistente depois (`docs/sprint4/e2e/fase5-nuvem.md` item 8, `nuvem-fora-do-ar.png`); a resposta com o outbox vem na Fase 6 |
+| F8 | LocalStack parado: transferência conclui; `NUVEM_PUBLICACAO_FALHOU`; responder se o comprovante existe ao voltar. No modo do roteiro (melhor esforço, `OUTBOX=0`) não existe; com o outbox (extra) existe. As duas respostas são mostradas | 10.6 | 5-6 | [x] modo do roteiro (`OUTBOX=0`): concluída, `NUVEM_PUBLICACAO_FALHOU`, comprovante inexistente (`fase5-nuvem.md` item 8, `nuvem-fora-do-ar.png`, `docs/sprint4/e2e/fase6-outbox.md` 20); com o outbox: o comprovante aparece (`docs/sprint4/e2e/fase6-outbox.md` 5-13, `funcionalidade-adicional.png`) |
 | F9 | Cenários 2 e 3 da Parte D repetidos com SNS ativo, sem regressão | 10.6 | 5 | [x] `docs/sprint4/e2e/fase5-nuvem.md` item 10: cenários 2 e 3, 3 vezes cada, com o SNS ativo e o invariante; comprovantes ABORT no 2, nenhum no 3 |
 
 ## X - Funcionalidade adicional (seção 2.1)
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| X1 | Outbox: decisão + evento gravados juntos; publicador reenvia até confirmar; só marca como publicado se o tópico tem inscrição (senão o evento iria para um tópico sem fila e se perderia); sem perda se a coordenadora cair entre decidir e publicar (provado com `coordenador-apos-decidir` e SNS ligado) | 2.1, S4-D3 | 6 | [ ] |
-| X2 | Documentada no `RESPOSTAS.md`, print em `evidencias/sprint4/`, commit próprio | 2.1 | 6-7 | [ ] |
+| X1 | Outbox: decisão + evento gravados juntos; publicador reenvia até confirmar; só marca como publicado se o tópico tem inscrição (senão o evento iria para um tópico sem fila e se perderia); sem perda se a coordenadora cair entre decidir e publicar (provado com `coordenador-apos-decidir` e SNS ligado) | 2.1, S4-D3 | 6 | [x] `eventos_nuvem.py` (publicador, inscrição conferida, sem publicação dupla), `coordenador._decidir` (evento no mesmo `salvar()`); `tests/test_outbox.py` (13); `docs/sprint4/e2e/fase6-outbox.md` (21/21) |
+| X2 | Documentada no `RESPOSTAS.md`, print em `evidencias/sprint4/`, commit próprio | 2.1 | 6-7 | [x] `RESPOSTAS.md` (seção Sprint 4, funcionalidade adicional), `funcionalidade-adicional.png`, commits próprios `feat(extra)`/`test(extra)`/`docs(extra)`; DECISOES, seção "Funcionalidade adicional" |
 
 ## APP - Compatibilidade do app e do frontend (S4-D9)
 
@@ -162,7 +162,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | EV11 | `comprovante-s3-dynamo.png` | 10.6 | 5 | [x] `evidencias/sprint4/comprovante-s3-dynamo.png` |
 | EV12 | `api-comprovante.png` | 10.6 | 5 | [x] `evidencias/sprint4/api-comprovante.png` |
 | EV13 | `nuvem-fora-do-ar.png` | 10.6 | 5 | [x] `evidencias/sprint4/nuvem-fora-do-ar.png` |
-| EV14 | `funcionalidade-adicional.png` (outbox) | 2.1 | 6 | [ ] |
+| EV14 | `funcionalidade-adicional.png` (outbox) | 2.1 | 6 | [x] `evidencias/sprint4/funcionalidade-adicional.png` |
 | EV15 | Vídeo real com legendas + roteiro de falas (S4-D11) | DECISOES | 7 | [ ] |
 
 ## Q - Perguntas (respostas no `RESPOSTAS.md`)
@@ -187,7 +187,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [x] |
 | CM5 | `feat(observabilidade): script de estado das transacoes 2pc` | Parte E | 9.2 | [x] 1828850 |
 | CM6 | `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb` | Parte F | 10.6 | [x] commit que fecha a Fase 5 (a parte foi feita em commits menores antes; ver DECISOES, "Commits da Parte F") |
-| CM7 | commit próprio da funcionalidade adicional (outbox) | 2.1 | 2.1 | [ ] |
+| CM7 | commit próprio da funcionalidade adicional (outbox) | 2.1 | 2.1 | [x] 6457738 `feat(extra): publicador do outbox...`, ae1dd2a `test(extra): ...` e o commit `feat(extra): padrao outbox para os eventos de comprovante` que fecha a Fase 6 |
 
 ## DOC - Documentação
 
