@@ -234,7 +234,7 @@ def _app_com_coordenador_falso(respostas: list):
             raise httpx.ConnectError("coordenador fora do ar")
         return httpx.Response(200, json=resp)
     return _app(0, {"participante": {"criar_cliente": lambda: httpx.AsyncClient(transport=httpx.MockTransport(tratar)),
-                                     "intervalo": 3600}})
+                                     "intervalo": 3600, "idade_minima": 0}})
 
 
 def _resolver(c):
@@ -309,3 +309,76 @@ def test_nao_por_reserva_diz_saldo_disponivel(pasta):
     c = _com_conta(1000)
     preparar(c, tx="a", valor=700)
     assert "disponível" in preparar(c, tx="b", valor=700).json()["motivo"]
+
+
+# ------------------------------------------------- achados da revisão técnica
+def test_troca_de_coordenadora_no_meio_nao_trava_o_dinheiro(pasta):
+    """Revisão técnica, bug 1: a transação inteira (não só cada operação) fica
+    ligada à coordenadora A. A nova líder B não consegue votar nem decidir."""
+    c = _com_conta(1000, 0)
+    c.post("/contas", json={"id": 3, "saldoInicial": 0})
+    assert preparar(c, tx="x", conta=0, valor=100, coord=2).json()["voto"] == "SIM"
+    r = preparar(c, tx="x", tipo="CREDITO", conta=3, valor=100, coord=1).json()
+    assert r["voto"] == "NAO" and r["codigo"] == "VINCULADA_A_OUTRO_COORDENADOR"
+    assert decidir(c, tx="x", decisao="ABORT", coordenador=1).json()["codigo"] == "VINCULADA_A_OUTRO_COORDENADOR"
+    assert decidir(c, tx="x", decisao="ABORT", coordenador=2).json()["aplicadas"] == 1
+    assert conta(c, 0)["reservado"] == 0.0
+
+
+def test_preparar_atrasado_de_transacao_ja_abortada_vota_nao(pasta):
+    """Revisão técnica, bug 2: o crédito já foi abortado aqui; o débito atrasado
+    não pode reservar."""
+    c = _com_conta(1000, 0)
+    c.post("/contas", json={"id": 3, "saldoInicial": 0})
+    preparar(c, tx="z", tipo="CREDITO", conta=3, valor=100)
+    decidir(c, tx="z", decisao="ABORT", coordenador=2)
+    r = preparar(c, tx="z", conta=0, valor=100).json()
+    assert r["voto"] == "NAO" and r["codigo"] == "JA_ABORTADA"
+    assert conta(c, 0)["reservado"] == 0.0
+
+
+def test_decisao_que_contradiz_o_aplicado_e_recusada(pasta):
+    c = _com_conta(1000)
+    preparar(c, valor=5000)  # NAO: saldo insuficiente
+    r = decidir(c, decisao="COMMIT")
+    assert r.status_code == 409 and r.json()["codigo"] == "DECISAO_CONFLITANTE"
+    preparar(c, tx="ok")
+    decidir(c, tx="ok", decisao="COMMIT")
+    assert decidir(c, tx="ok", decisao="ABORT").json()["codigo"] == "DECISAO_CONFLITANTE"
+    assert conta(c)["saldo"] == 900.0
+
+
+def test_mesmo_txid_com_outra_operacao_vota_nao(pasta):
+    c = _com_conta(1000)
+    preparar(c, valor=100)
+    r = preparar(c, valor=200).json()
+    assert r["voto"] == "NAO" and r["codigo"] == "OPERACAO_DIFERENTE"
+    assert conta(c)["reservado"] == 100.0
+
+
+def test_codigos_do_409_do_decidir(pasta):
+    c = _com_conta(1000)
+    assert decidir(c, tx="nada").json()["codigo"] == "TRANSACAO_DESCONHECIDA"
+
+
+def test_nao_pergunta_antes_da_idade_minima(pasta):
+    c = _com_conta(1000)
+    preparar(c)
+    perguntas = []
+
+    def tratar(request):
+        perguntas.append(request.url.path)
+        return httpx.Response(200, json={"decisao": "ABORT"})
+    jovem = _app(0, {"participante": {"criar_cliente": lambda: httpx.AsyncClient(transport=httpx.MockTransport(tratar)),
+                                      "intervalo": 3600, "idade_minima": 60}})
+    _resolver(jovem)
+    assert perguntas == [] and conta(jovem)["reservado"] == 100.0
+
+
+def test_ponto_de_falha_vale_por_agencia(pasta, queda, monkeypatch):
+    """Revisão técnica, risco 7: o marcador leva o id da agência do app."""
+    c = _com_conta(1000)
+    monkeypatch.setattr(falhas, "ponto_ativo", lambda id_agencia: "participante-apos-votar" if id_agencia == 0 else "")
+    with pytest.raises(falhas.QuedaInjetada):
+        preparar(c)
+    assert (pasta / "falha-2pc-agencia-0-participante-apos-votar.consumida").exists()

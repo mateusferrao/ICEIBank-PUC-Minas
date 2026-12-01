@@ -45,15 +45,21 @@ def _derrubar_de_verdade() -> None:
 derrubar = _derrubar_de_verdade
 
 
-def marcador(ponto: str) -> str:
-    id_agencia = os.environ.get("AGENCIA_ID", "0")
+def ponto_ativo(id_agencia: int) -> str:
+    """O ponto de falha ligado para esta agência. Num container há uma agência só,
+    e FALHA_2PC basta. Os testes com várias agências no mesmo processo trocam esta
+    função para ligar o ponto em uma agência só."""
+    return os.environ.get("FALHA_2PC", "")
+
+
+def marcador(ponto: str, id_agencia: int) -> str:
     return os.path.join(diretorio_dados(), f"falha-2pc-agencia-{id_agencia}-{ponto}.consumida")
 
 
-def falhar(ponto: str) -> None:
-    if os.environ.get("FALHA_2PC", "") != ponto:
+def falhar(ponto: str, id_agencia: int) -> None:
+    if ponto_ativo(id_agencia) != ponto:
         return
-    caminho = marcador(ponto)
+    caminho = marcador(ponto, id_agencia)
     if os.path.exists(caminho):
         return
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
@@ -62,6 +68,6 @@ def falhar(ponto: str) -> None:
         arquivo.write(datetime.now(timezone.utc).isoformat())
         arquivo.flush()
         os.fsync(arquivo.fileno())
-    print(f"[FALHA INJETADA] {ponto}: derrubando a agência {os.environ.get('AGENCIA_ID', '0')} agora",
+    print(f"[FALHA INJETADA] {ponto}: derrubando a agência {id_agencia} agora",
           file=sys.stderr, flush=True)
     derrubar()

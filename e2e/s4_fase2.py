@@ -163,7 +163,7 @@ def roteiro(rel: Relatorio) -> None:
                          if "FALHA INJETADA" in ln or "2PC_" in ln or "pronta" in ln or "Uvicorn running" in ln))
     rel.checar("a promessa estava em disco: depois do reinício a conta 0 tem 70 reservados",
                conta(0, 0)["reservado"] == 70.0, str(conta(0, 0)))
-    time.sleep(4)
+    time.sleep(10)  # idade mínima de 6 s antes de perguntar + o intervalo de 3 s
     rel.checar("em dúvida, ele pergunta à coordenadora 2 e registra 2PC_BLOQUEADA_AGUARDANDO_COORDENADOR "
                "(a rota /2pc/status só existe a partir da Parte C)",
                "2PC_BLOQUEADA_AGUARDANDO_COORDENADOR" in tipos(0))

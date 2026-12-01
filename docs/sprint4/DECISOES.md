@@ -108,6 +108,20 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
   - `2PC_DECISAO_IGNORADA`: chegou uma decisão de uma coordenadora que não é a da transação (regra T1).
 - **`decidir` sem `coordenador`.** O corpo da tarefa 6.5 (`{"txId":"teste-1","decisao":"COMMIT"}`) não diz quem decidiu, e é aceito assim. O vínculo da regra T1 só é conferido quando a coordenadora se identifica, o que o coordenador desta implementação sempre faz. Isso é um limite: com o token interno, alguém pode decidir sem se identificar (ver Pergunta A4).
 - **`aplicadas`.** A resposta do `decidir` traz quantas operações foram aplicadas agora: 1 ou 2 na primeira vez e 0 numa decisão repetida. Isso torna a idempotência visível.
+- **Vínculo pela transação inteira.** O vínculo vale para o txId inteiro, não para cada `txId:tipo`. Assim, numa troca de líder no meio de uma transferência dentro da mesma agência, a nova líder não consegue ligar o crédito a ela enquanto o débito está com a antiga. Se conseguisse, o dinheiro ficaria preso para sempre (revisão técnica da Fase 2, bug 1, reproduzido e corrigido).
+- **Transação já abortada aqui.** Se este participante já tem uma lápide ou outra operação ABORTADA do mesmo txId, um `preparar` atrasado vota NAO (`JA_ABORTADA`) e não reserva nada (revisão técnica, bug 2).
+- **409 do `decidir` com `codigo`:**
+  - `TRANSACAO_DESCONHECIDA`: COMMIT de algo que nunca chegou aqui;
+  - `VINCULADA_A_OUTRO_COORDENADOR`;
+  - `DECISAO_CONFLITANTE`: COMMIT de algo abortado, ou o contrário.
+
+  As três respostas são definitivas, e a coordenadora não deve insistir nelas.
+- **O mesmo `txId:tipo` com outra conta ou outro valor.** Recebe NAO (`OPERACAO_DIFERENTE`), sem mexer no que já foi votado.
+- **Idade mínima antes de perguntar.** O participante só pergunta pela decisão depois de 6 s desde o voto (`PARTICIPANTE_IDADE_MINIMA_S`): mais que o prazo de voto (2 s) somado a uma entrega (2 s). Antes disso a transação está em andamento, não em dúvida. Isso evita perguntar enquanto a coordenadora ainda vota (e receber um "desconhecida, ABORT" cedo demais) e evita um falso "bloqueado" nos logs.
+- **Regras que ficam para o coordenador (Parte C):**
+  - gravar `PREPARANDO` antes do primeiro `preparar`;
+  - responder `EM_ANDAMENTO` (e não ABORT) para uma transação em votação;
+  - mandar sempre o próprio id no `decidir`.
 - **Marcador de falha.** O nome é `falha-2pc-agencia-N-<ponto>.consumida`, no lugar de `falha-N-<ponto>.consumida`. O comando de limpeza do roteiro (`rm -f /dados/falha-*`) continua valendo.
 - **Ponto `participante-antes-de-aplicar`.** Só dispara quando ainda há algo `PREPARADO` para aplicar; uma decisão repetida não derruba a agência.
 
