@@ -312,10 +312,8 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
             "codigo": "CONFLITO_VETOR", "relacao": comparar(body.vetorConhecido, vetor_resposta),
             "vetorConhecido": body.vetorConhecido, "vetorAtual": vetor_resposta,
             "contaAtual": conta_para_resposta(conta, vetor_resposta), "txId": tx_id})
-    if status == 422 and "SALDO_RESERVADO" in codigos:
-        return JSONResponse(status_code=409, content={
-            "detail": "Parte do saldo está reservada por uma transferência em andamento. Tente de novo em instantes.",
-            "codigo": "SALDO_RESERVADO", "contaAtual": _resposta_com_vetor_do_modo(estado, conta), "txId": tx_id})
+    # SALDO_RESERVADO numa TRANSFERÊNCIA sincronizada fica 422: a chave já virou
+    # um ABORT gravado (txId), e repetir com ela não mudaria o resultado.
     if status != 200:
         return JSONResponse(status_code=status, content=corpo)
     resposta = {**_resposta_com_vetor_do_modo(estado, conta), "mensagem": corpo["mensagem"], "txId": tx_id}

@@ -98,7 +98,7 @@ Sem a reserva, duas transferências simultâneas da mesma conta com saldo 100, c
 
 Porque comunicar é irreversível, e gravar é o que permite cumprir o que foi comunicado. Se a ordem fosse inversa (mandar COMMIT e só depois gravar) e o coordenador caísse entre as duas etapas, um participante poderia já ter aplicado o COMMIT e o outro não. Ao voltar, o coordenador não teria nenhum registro da decisão: a transação estaria em PREPARANDO, e a recuperação faria aborto presumido. Mandaria ABORT para quem ainda não tinha recebido nada, e a transação ficaria metade aplicada (dinheiro criado ou destruído).
 
-Gravando antes, se ele cai logo depois, a decisão está no disco e a reentrega completa a entrega. Foi o que se viu no Docker com `coordenador-apos-decidir` (Parte D, cenário 4) e no teste `test_coordenador_cai_depois_de_decidir_commit_e_entrega_ao_voltar`.
+Gravando antes, se ele cai logo depois, a decisão está no disco e a reentrega completa a entrega. É o que mostra o teste `test_coordenador_cai_depois_de_decidir_commit_e_entrega_ao_voltar`. No Docker, isso é feito no cenário 4 da Parte D (`coordenador-apos-decidir`, Fase 4).
 
 Neste projeto, o evento do comprovante para a nuvem (outbox) também é gravado nesse mesmo `salvar()` da decisão (`coordenador._decidir`).
 
@@ -122,7 +122,10 @@ Cada gravação é atômica e inclui as duas partes. Se a agência cai, ela volt
 
 O caso extremo é a agência ser coordenadora **e** participar duas vezes: a líder 2 numa transferência entre duas contas dela. A chave `txId:tipo` (DEBITO e CREDITO) separa as duas promessas.
 
-A transferência 0 -> 3, ambas da agência 0, com a líder 2 (`fase3-parte-c.md`, verificação 8), e a 0 -> 1 com entrada pela própria líder (verificação 9) passaram no Docker.
+No Docker (`fase3-parte-c.md`) passaram três casos:
+- a 0 -> 3, as duas contas da agência 0, com a líder 2 coordenando (verificação 7);
+- a 0 -> 1 com entrada pela própria líder (verificação 8);
+- o caso extremo: 2 -> 5, as duas contas na líder 2, que coordena e participa duas vezes (verificação 11).
 
 **4. 2PC × Sprint 2: que garantia a mais, que custo?**
 
@@ -135,8 +138,8 @@ Com o 2PC, o mesmo caso dá 422 `CONTA_INEXISTENTE` sem débito (`fase3-parte-c.
 **Custos:**
 - **Latência.** São duas rodadas de mensagens síncronas, votar e decidir, mais o encaminhamento até a líder e um `fsync` em cada passo. O cliente espera tudo isso, em vez de só o débito local. Por isso o app passou a esperar até 20 s.
 - **Disponibilidade:**
-  - sem líder, as transferências param (503 `SEM_LIDER`);
-  - com um participante fora, o ABORT sai em até 2 s, enquanto no Sprint 2 a mensagem esperava na fila e a transferência "dava certo" depois;
+  - sem líder, as transferências param (503 `SEM_LIDER`), inclusive entre contas da mesma agência, porque toda transferência passa pela líder (S4-D6);
+  - com um participante fora, a resposta é ABORT depois do prazo do voto (2 s) e de uma tentativa de entregar a decisão a ele (até mais 2 s). No Sprint 2, a mensagem esperava na fila e a transferência "dava certo" depois;
   - com o coordenador fora no meio da transação, as reservas ficam presas (o bloqueio, cenário 5).
 - **Complexidade.** Estado durável, idempotência, recuperação, reentrega e resolução de dúvida.
 

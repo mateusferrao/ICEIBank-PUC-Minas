@@ -121,7 +121,7 @@ def test_coordenar_numa_agencia_que_nao_e_lider_da_409():
         await subir_tres(rede)
         async with rede.cliente(1) as c:
             r = await c.post("/2pc/coordenar", headers=H, json={"txId": "x", "idOrigem": 0, "idDestino": 1,
-                                                                "valor": 1})
+                                                                "valor": 1, "usuario": "ana"})
         assert r.status_code == 409 and r.json()["codigo"] == "NAO_SOU_LIDER"
         async with rede.cliente(2) as c:
             assert (await c.post("/2pc/coordenar", json={"txId": "x", "idOrigem": 0, "idDestino": 1,
@@ -251,4 +251,86 @@ def test_sincronizacao_offline_de_transferencia_pelo_2pc():
                                  headers={**auth(), "Idempotency-Key": "s2"})
             assert velho.status_code == 409 and velho.json()["codigo"] == "CONFLITO_VETOR"
         assert (await conta(rede, 1))["saldo"] == 20.0
+    rodar(cenario)
+
+
+def test_sem_lider_da_503_sem_lider_e_nada_e_aplicado():
+    async def cenario(rede):
+        await subir_tres(rede)
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        b0 = rede.bully(0)
+        b0.eleicao_em_andamento = True  # como no meio de uma eleição
+        try:
+            r = await transferir(rede, 0, 0, 1, 10)
+        finally:
+            b0.eleicao_em_andamento = False
+        assert r.status_code == 503 and r.json()["codigo"] == "SEM_LIDER"
+        assert (await conta(rede, 0))["saldo"] == 100.0 and not coordenacoes(rede, 2)
+    rodar(cenario)
+
+
+def test_resposta_que_nao_chega_vira_resultado_incerto_e_o_reenvio_da_o_resultado(monkeypatch):
+    """O pedido saiu para a líder e a resposta não chegou no prazo: 503
+    RESULTADO_INCERTO (pode ter acontecido). Repetir com a mesma chave devolve o
+    resultado real, sem transferir duas vezes."""
+    from src.controllers import transferencias_controller as tc
+    monkeypatch.setattr(tc, "TIMEOUT_ENCAMINHAR_S", 0.3)
+    monkeypatch.setattr(tc, "ESPERA_RESULTADO_INCERTO_S", 0.3)
+
+    async def cenario(rede):
+        await subir_tres(rede)
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        lider = next(h for h, a in rede.rot.apps.items() if a is rede.apps[2])
+        rede.rot.atraso_resposta[lider] = 2.5  # a resposta da líder (e o status) demora mais que os prazos
+        r = await transferir(rede, 0, 0, 1, 10, chave="incerta")
+        assert r.status_code == 503 and r.json()["codigo"] == "RESULTADO_INCERTO" and r.json()["txId"]
+        del rede.rot.atraso_resposta[lider]
+        # a lentidão também atrasou os heartbeats: espera o Bully se acertar de novo
+        await aguardar(lambda: estavel(rede, {0: 2, 1: 2, 2: 2}), timeout=10, descricao="líder 2 de novo")
+        de_novo = await transferir(rede, 0, 0, 1, 10, chave="incerta")
+        assert de_novo.status_code == 200 and de_novo.json()["txId"] == r.json()["txId"], de_novo.text
+        assert (await conta(rede, 0))["saldo"] == 90.0  # uma vez só
+    rodar(cenario)
+
+
+def test_nova_lider_nao_grava_abort_falso_para_transacao_de_outra():
+    """Revisão técnica (Fase 3), bug 2: a transação está ligada à coordenadora 2
+    (líder anterior). A agência 1, como nova líder, recebe o mesmo txId: não grava
+    decisão nem comprovante; delega e responde 409 com a dona."""
+    async def cenario(rede):
+        await subir_tres(rede)
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        async with rede.cliente(0) as c:  # o voto que a líder antiga (2) já tinha recebido
+            await c.post("/2pc/preparar", headers=H, json={"txId": "tx-antiga", "coordenador": 2, "usuario": "ana",
+                                                          "operacao": {"tipo": "DEBITO", "idConta": 0, "valor": 10}})
+        status, corpo = await rede.apps[1].state.coordenador.coordenar(
+            tx_id="tx-antiga", id_origem=0, id_destino=1, valor=10, usuario="ana")
+        assert status == 409 and corpo["coordenadorDaTransacao"] == 2
+        assert "tx-antiga" not in rede.apps[1].state.duravel.outbox  # nenhum comprovante ABORT
+        assert not rede.eventos(1, "2PC_DECISAO_ABORT") and rede.eventos(1, "2PC_DELEGADA_A_OUTRA_COORDENADORA")
+        st = rede.apps[1].state.coordenador.status_de("tx-antiga")
+        assert st["coordenadaPor"] == 2
+        assert (await conta(rede, 0))["reservado"] == 10.0  # a reserva é da 2: nada foi desfeito por engano
+    rodar(cenario)
+
+
+def test_chave_reutilizada_com_outro_valor_depois_de_troca_de_lider_da_422():
+    """Revisão técnica (Fase 3), bug 3: a impressão do pedido é conferida também
+    quando o resultado vem da coordenadora antiga."""
+    async def cenario(rede):
+        await subir_tres(rede)
+        await criar(rede, 0, 100)
+        await criar(rede, 1, 0)
+        r = await transferir(rede, 0, 0, 1, 10, chave="K2")
+        assert r.status_code == 200
+        from src.controllers.transferencias_controller import _perguntar_status
+        estado0 = rede.apps[0].state
+        tx = r.json()["txId"]
+        res = await _perguntar_status(estado0, 2, tx, ["ana", 0, 1, 5500])
+        assert res[0] == 422 and res[1]["codigo"] == "CHAVE_REUTILIZADA"
+        res = await _perguntar_status(estado0, 2, tx, ["ana", 0, 1, 1000])
+        assert res[0] == 200
     rodar(cenario)

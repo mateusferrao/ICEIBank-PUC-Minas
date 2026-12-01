@@ -36,11 +36,16 @@ class ApiErro implements Exception {
 
   bool get conflito => status == 409 && corpo?['codigo'] == 'CONFLITO_VETOR';
 
-  /// Sprint 4: a agência não sabe se a transferência aconteceu (503
-  /// RESULTADO_INCERTO) ou ela ainda está em votação (409 EM_ANDAMENTO). Repetir
-  /// com a MESMA Idempotency-Key é seguro e devolve o resultado real.
-  bool get resultadoIncerto =>
-      corpo?['codigo'] == 'RESULTADO_INCERTO' || (status == 409 && corpo?['codigo'] == 'EM_ANDAMENTO');
+  /// Sprint 4: a transferência pode ter acontecido (ou ainda estar em votação).
+  /// Só é resultado CERTO quando a agência responde 2xx, 400, 403, 404 ou 422; em
+  /// qualquer outro caso (409, 5xx, 401, sem resposta) a próxima tentativa usa a
+  /// MESMA Idempotency-Key, que é segura e devolve o resultado real. Um 503 "sem
+  /// líder" logo depois de um resultado incerto não prova que nada aconteceu.
+  bool get resultadoIncerto {
+    final s = status;
+    if (s == null) return true;
+    return !(s == 400 || s == 403 || s == 404 || s == 422);
+  }
 
   @override
   String toString() => mensagem;

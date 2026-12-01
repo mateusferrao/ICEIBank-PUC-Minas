@@ -159,8 +159,8 @@ async function abrirConta(page, n) { await tocar(page, `conta-${n}`); await exis
     checar('transferência entre agências 0 -> 1 conclui pelo 2PC (Sprint 4: sem RabbitMQ)',
       await esperarTexto(page, 'transf-msg', /2PC/), await texto(page, 'transf-msg'));
     await transferir('99', '1');
-    checar('transferência para conta inexistente mostra "Conta de destino não encontrada."',
-      await esperarTexto(page, 'transf-msg', /destino não encontrada/), await texto(page, 'transf-msg'));
+    checar('transferência para conta inexistente: o 2PC aborta e mostra "Conta de destino 99 não encontrada."',
+      await esperarTexto(page, 'transf-msg', /não realizada: Conta de destino 99 não encontrada/), await texto(page, 'transf-msg'));
 
     // ---------------- reenvio depois de ficar sem resposta: aplica uma vez só
     await fetch(`${CONTROLE}/suspender/0`);

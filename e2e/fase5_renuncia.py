@@ -195,7 +195,7 @@ def main(caminho: str | None) -> int:
         rel.checar("roteiro executou até o fim", False, traceback.format_exc())
     finally:
         web.terminate()
-    rel.nota(f"Prints em {PRINTS.relative_to(RAIZ)}: funcionalidade-adicional.png e -cooldown.png "
+    rel.nota(f"Prints em {PRINTS.relative_to(RAIZ) if PRINTS.is_relative_to(RAIZ) else PRINTS}: funcionalidade-adicional.png e -cooldown.png "
              "(Flutter web no Chromium; não são do Android).")
     if caminho:
         rel.gravar(RAIZ / caminho)

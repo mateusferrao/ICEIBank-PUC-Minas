@@ -186,6 +186,8 @@ void main() {
         json(200, {'mensagem': 'Transferência concluída (2PC).', 'txId': '12345678-x'}),
         json(503, {'detail': 'Sem líder.', 'codigo': 'SEM_LIDER'}),
         json(200, {'mensagem': 'ok', 'txId': '87654321-y'}),
+        json(422, {'detail': 'Transferência não realizada: Saldo insuficiente.'}),
+        json(200, {'mensagem': 'ok', 'txId': '11111111-z'}),
       ];
       final api = apiCom({0: (r) {
         chaves.add(r.headers['Idempotency-Key']);
@@ -197,11 +199,16 @@ void main() {
       expect((await contas.transferir(0, 1, 30)).ok, true);
       expect(chaves[0], chaves[1]);
       expect(chaves[1], chaves[2]);
-      // SEM_LIDER: nada começou, a chave é descartada; a transferência seguinte é nova
+      // depois do 200 a próxima é outra transferência: chave nova; e um 503
+      // SEM_LIDER também guarda a chave (pode ter vindo depois de um incerto)
       expect((await contas.transferir(0, 1, 30)).ok, false);
       expect((await contas.transferir(0, 1, 30)).ok, true);
       expect(chaves[3], isNot(chaves[2]));
-      expect(chaves[4], isNot(chaves[3]));
+      expect(chaves[4], chaves[3]);
+      // 422 (ABORT) é resultado certo: a chave é descartada
+      expect((await contas.transferir(0, 1, 30)).ok, false);
+      expect((await contas.transferir(0, 1, 30)).ok, true);
+      expect(chaves[6], isNot(chaves[5]));
     });
   });
 

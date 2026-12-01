@@ -16,8 +16,8 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
 | G1 | Backend continua em Python (mesma linguagem do Sprint 1); código Node do roteiro só como referência | 2.2 | todas | [ ] |
-| G2 | App Flutter não quebra: trata 2PC mais lento, 422 (ABORT, com motivos) e 503 | 2.2, S4-D9 | 3 | [ ] |
-| G3 | Backend dos Sprints 1-3 reorganizado, não descartado (login, JWT, posse, sync, Bully, renúncia continuam) | 4 | todas | [ ] |
+| G2 | App Flutter não quebra: trata 2PC mais lento, 422 (ABORT, com motivos) e 503 | 2.2, S4-D9 | 3 | [x] app trata o 2PC (prazo 20 s, 422 com motivos, 503, chave até resultado certo): `test/api_e_estado_test.dart`, `fase3-regressao-app.md` |
+| G3 | Backend dos Sprints 1-3 reorganizado, não descartado (login, JWT, posse, sync, Bully, renúncia continuam) | 4 | todas | [x] regressões da Fase 3: S1/S2 34/34, Bully 22/22, sync 19/19, renúncia 33/33, frontend 17/17, app 32/32, offline 36/36 (`docs/sprint4/e2e/fase3-regressao-*.md`) |
 | G4 | JWT continua nas rotas públicas | 4.1 | 1 | [x] JWT continua nas rotas de conta (`docs/sprint4/e2e/fase1-parte-a.md` #3; `tests/test_auth.py`) |
 | G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
 | G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [ ] |
@@ -81,18 +81,18 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 |---|---|---|---|---|
 | C1 | Grava PREPARANDO antes de pedir votos; votos em paralelo; timeout de 2 s = NAO | 7.1 | 3 | [x] `Coordenador.coordenar`; `tests/test_coordenador.py` |
 | C2 | Decisão gravada antes de comunicar (ponto sem volta); COMMIT só se todos SIM | 7.1 | 3 | [x] `Coordenador._decidir` (decisão + outbox no mesmo `salvar()`); `tests/test_coordenador.py` |
-| C3 | Entrega a decisão; reentrega periódica (3 s) até todos confirmarem; CONCLUIDA | 7.1 | 3 | [x] `_entregar`, `reentregar_pendentes`; `test_participante_fora_na_votacao_aborta_por_timeout`; `docs/sprint4/e2e/fase3-parte-c.md` #14 |
+| C3 | Entrega a decisão; reentrega periódica (3 s) até todos confirmarem; CONCLUIDA | 7.1 | 3 | [x] `_entregar`, `reentregar_pendentes`; `test_participante_fora_na_votacao_aborta_por_timeout`; `docs/sprint4/e2e/fase3-parte-c.md` #15-16 |
 | C4 | `recuperar()`: PREPARANDO → ABORT presumido (`2PC_ABORTO_PRESUMIDO`) | 7.1 | 3 | [x] `recuperar`; `tests/test_coordenador.py` |
 | C5 | `statusDe`: desconhecida → ABORT; sem decisão → EM_ANDAMENTO | 7.1 | 3 | [x] `status_de`; `test_status_desconhecida_aborta_e_em_votacao_esta_em_andamento` |
 | C6 | Pontos de falha `coordenador-antes-de-decidir` e `coordenador-apos-decidir` | 7.1 | 3 | [x] `falhar(...)` nos dois pontos; `tests/test_coordenador.py` (quedas injetadas); Docker na Fase 4 |
 | C7 | Qualquer agência recebe o pedido; quem coordena é a líder do Bully; não líder encaminha (`/2pc/coordenar`) | 7.2 | 3 | [x] `transferencias_controller.executar`; `docs/sprint4/e2e/fase3-parte-c.md` #2, #8-9 |
-| C8 | Respostas: 200 COMMIT, 422 ABORT com motivos, 503 sem líder / coordenador inacessível | 7.2 | 3 | [x] `docs/sprint4/e2e/fase3-parte-c.md` (200/422) e `tests/test_coordenador.py` (503 `COORDENADOR_INACESSIVEL`); códigos extras em DECISOES |
+| C8 | Respostas: 200 COMMIT, 422 ABORT com motivos, 503 sem líder / coordenador inacessível | 7.2 | 3 | [x] `docs/sprint4/e2e/fase3-parte-c.md` (200/422 na tarefa 7.3) e `tests/test_coordenador.py` (`test_sem_lider_da_503_sem_lider_e_nada_e_aplicado`, `test_lider_inacessivel_da_503_e_nada_e_aplicado`); códigos extras em DECISOES |
 | C9 | `/2pc/coordenar` recusa se a agência não é a líder | 7.2 | 3 | [x] `coordenar_a_requisicao` (409 `NAO_SOU_LIDER`); `tests/test_coordenador.py` |
-| C10 | Tarefa 7.3: transferência por agência não líder; saldos conferidos; ABORT por saldo sem efeito; destino 99 sem débito (comparado com o Sprint 2) | 7.3 | 3 | [x] `docs/sprint4/e2e/fase3-parte-c.md` #2-6 (tarefa 7.3 no PowerShell e comparação com o Sprint 2) |
-| C11 | Toda transferência (inclusive mesma agência) via 2PC (S4-D6); RabbitMQ fora do runtime (S4-D5) | DECISOES | 3 | [x] RabbitMQ removido (consumer, mensageria, aio-pika, testes do Sprint 2); `docs/sprint4/e2e/fase3-parte-c.md` #8 |
+| C10 | Tarefa 7.3: transferência por agência não líder; saldos conferidos; ABORT por saldo sem efeito; destino 99 sem débito (comparado com o Sprint 2) | 7.3 | 3 | [x] `docs/sprint4/e2e/fase3-parte-c.md` #2-6 (tarefa 7.3 no PowerShell, 7.3-5 na porta 4000; comparação com o Sprint 2) e prints EV4/EV5 |
+| C11 | Toda transferência (inclusive mesma agência) via 2PC (S4-D6); RabbitMQ fora do runtime (S4-D5) | DECISOES | 3 | [x] RabbitMQ removido (consumer, mensageria, aio-pika, testes do Sprint 2); `docs/sprint4/e2e/fase3-parte-c.md` #7 |
 | C12 | Sync offline `tipo=TRANSFERENCIA` via 2PC; S4-D12 (409 `SALDO_RESERVADO`) | DECISOES | 3 | [x] `contas_controller.sincronizar` (TRANSFERENCIA via 2PC, `vetorEsperado`); `docs/sprint4/e2e/fase3-parte-c.md` #19-20 |
 | C13 | Renúncia 409 com coordenação PREPARANDO (S4-D13) | DECISOES | 3 | [x] `bully.renunciar` + `coordenador.votacao_aberta`; `tests/test_coordenador.py` |
-| C14 | Idempotência da transferência por txId derivado da chave; impressão; `RESULTADO_INCERTO` (T2, T5) | DECISOES | 3 | [x] `derivar_tx_id`, impressão, `RESULTADO_INCERTO`; `docs/sprint4/e2e/fase3-parte-c.md` #12-13 |
+| C14 | Idempotência da transferência por txId derivado da chave; impressão; `RESULTADO_INCERTO` (T2, T5) | DECISOES | 3 | [x] `derivar_tx_id`, impressão (também via status da coordenadora antiga), `RESULTADO_INCERTO`; `tests/test_coordenador.py` (`test_resposta_que_nao_chega_vira_resultado_incerto_e_o_reenvio_da_o_resultado`, `test_chave_reutilizada_com_outro_valor_depois_de_troca_de_lider_da_422`); `docs/sprint4/e2e/fase3-parte-c.md` |
 
 ## D - Testes de falha (seção 8)
 
@@ -140,10 +140,10 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| APP1 | App: 422 mostra os motivos; 503 mostra a mensagem; timeout da transferência ~10 s; chave mantida em resultado incerto e em 409 EM_ANDAMENTO; textos sem RabbitMQ; txId visível | S4-D9, T2 | 3 | [x] `api.dart` (prazo 20 s, `resultadoIncerto`), `contas.dart`, `conta_page.dart`; `test/api_e_estado_test.dart` |
+| APP1 | App: 422 mostra os motivos; 503 mostra a mensagem; timeout da transferência 20 s; chave mantida até um resultado certo (2xx/400/403/404/422); textos sem RabbitMQ; txId visível | S4-D9, T2 | 3 | [x] `api.dart` (prazo 20 s, `resultadoIncerto`), `contas.dart`, `conta_page.dart`; `test/api_e_estado_test.dart` |
 | APP2 | App: saque 422 (antes 400) e sync 409 `SALDO_RESERVADO` tratados | S4-D8, S4-D12 | 1/3 | [x] saque 422 e sync 409 `SALDO_RESERVADO` (tratado como "tentar de novo", `contas.dart`) |
-| APP3 | Frontend web: mesma compatibilidade (motivos, 503, txId) | S4-D9 | 3 | [x] `frontend/js/api.js` (chave reaproveitada em resultado incerto), `controller.js` (txId) |
-| APP4 | `flutter analyze` e `flutter test` verdes; E2E do app web e do frontend atualizados | plano | 3 | [ ] |
+| APP3 | Frontend web: mesma compatibilidade (motivos, 503, txId) | S4-D9 | 3 | [x] `frontend/js/api.js` (chave mantida até resultado certo), `controller.js` (txId); `fase3-regressao-frontend-web.md` (17/17, inclui o 422 ABORT com motivo) |
+| APP4 | `flutter analyze` e `flutter test` verdes; E2E do app web e do frontend atualizados | plano | 3 | [x] `flutter analyze` sem problemas, `flutter test` 47; `fase3-regressao-app.md` 32/32, `fase3-regressao-offline.md` 36/36, `fase3-regressao-frontend-web.md` 17/17 |
 
 ## EV - Evidências (seção 4.2), todas reais com `Get-Date`
 
@@ -152,8 +152,8 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | EV1 | `compose-up.png` | 5.9 | 1 | [x] `evidencias/sprint4/compose-up.png` |
 | EV2 | `persistencia-volume.png` | 5.9 | 1 | [x] `evidencias/sprint4/persistencia-volume.png` |
 | EV3 | `token-interno-401.png` | 5.9 | 1 | [x] `evidencias/sprint4/token-interno-401.png` |
-| EV4 | `2pc-commit.png` (com logs das duas fases) | 7.3 | 3 | [ ] |
-| EV5 | `2pc-abort.png` (saldos antes e depois iguais: "sem nenhum efeito residual") | 7.3 | 3 | [ ] |
+| EV4 | `2pc-commit.png` (com logs das duas fases) | 7.3 | 3 | [x] `evidencias/sprint4/2pc-commit.png` |
+| EV5 | `2pc-abort.png` (saldos antes e depois iguais: "sem nenhum efeito residual") | 7.3 | 3 | [x] `evidencias/sprint4/2pc-abort.png` (saldos antes e depois iguais) |
 | EV6 | `falha-participante.png` | 8.2 | 4 | [ ] |
 | EV7 | `falha-coordenador.png` | 8.3 | 4 | [ ] |
 | EV8 | `bloqueio.png` | 8.5 | 4 | [ ] |

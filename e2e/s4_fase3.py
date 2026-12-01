@@ -31,7 +31,7 @@ $login1 = Invoke-RestMethod -Uri "http://localhost:4001/auth/login" -Method Post
 Invoke-RestMethod -Uri "http://localhost:4001/contas/1" -Method Get -Headers @{ Authorization = "Bearer $($login1.token)" } | Format-List
 try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body '{"idOrigem":0,"idDestino":1,"valor":5000}' }
 catch { "Status: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
-try { Invoke-RestMethod -Uri "http://localhost:4001/transferencias" -Method Post -ContentType "application/json" -Headers @{ Authorization = "Bearer $($login1.token)" } -Body '{"idOrigem":0,"idDestino":99,"valor":30}' }
+try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body '{"idOrigem":0,"idDestino":99,"valor":30}' }
 catch { "Status: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
 Invoke-RestMethod -Uri "http://localhost:4000/contas/0" -Method Get -Headers $auth | Format-List
 '''
@@ -88,7 +88,8 @@ def roteiro(rel: Relatorio) -> None:
                str(saldos()))
     rel.checar("7.3-4: saldo insuficiente: 422 com ABORT e o motivo, sem mudar saldos",
                "Status: 422" in tela and "Saldo insuficiente" in tela and conta(0)["saldo"] == 900.0)
-    rel.checar("7.3-5: destino 99 inexistente (pela agência 1): 422 ABORT CONTA_INEXISTENTE e o débito não ficou",
+    rel.checar("7.3-5: destino 99 inexistente (pela agência 0, como no roteiro): 422 ABORT CONTA_INEXISTENTE "
+               "e o débito não ficou",
                "CONTA_INEXISTENTE" in tela and conta(0)["saldo"] == 900.0 and conta(0)["reservado"] == 0.0)
     logs = compose("logs", "--no-color", "--since", inicio_logs, checar=False)
     fases = [t for t in ("2PC_INICIO", "2PC_PREPARAR_ENVIADO", "2PC_VOTO_SIM", "2PC_DECISAO_COMMIT",
@@ -98,10 +99,11 @@ def roteiro(rel: Relatorio) -> None:
     rel.anexar("docker compose logs (eventos 2PC da tarefa 7.3)",
                "\n".join(ln for ln in logs.splitlines() if "2PC_" in ln)[:6000])
 
-    # --- 404 antes do 2PC e comparação com o Sprint 2 ---------------------------------
-    r = transferir(0, 0, 99, 30)
-    rel.checar("destino 99 com entrada na agência 0 (destino local): 404 antes de abrir transação",
-               r.status_code == 404 and conta(0)["saldo"] == 900.0, r.text)
+    # --- destino inexistente em outra agência e comparação com o Sprint 2 ------------
+    r = transferir(1, 0, 100, 30)
+    rel.checar("destino 100 inexistente (da agência 1) com entrada pela agência 1: também 422 ABORT CONTA_INEXISTENTE",
+               r.status_code == 422 and r.json().get("codigos") == ["CONTA_INEXISTENTE"]
+               and conta(0)["saldo"] == 900.0, r.text[:200])
     rel.nota("Sprint 2 (mesmo caso, 0 -> conta inexistente em outra agência): o débito era aplicado e o crédito ia "
              "para a DLQ sem estorno (docs/sprint4/e2e/fase1-regressao-s1-s2.md, conciliação: conta 0 = 69,70 com "
              "o débito de 5 que não voltou). No 2PC o voto NAO do destino aborta antes de qualquer débito.")
@@ -119,6 +121,15 @@ def roteiro(rel: Relatorio) -> None:
     rel.checar("bruno tenta pela agência 1: o participante da origem recusa (422 ACESSO_NEGADO), nada muda",
                r.status_code == 422 and r.json().get("codigos") == ["ACESSO_NEGADO"] and conta(0)["saldo"] == 840.0,
                r.text[:200])
+
+    # --- a líder é coordenadora e participa duas vezes (Pergunta 7.4-3) -------------------
+    httpx.post(f"{url(2)}/contas", json={"id": 2, "saldoInicial": 100}, headers=login(2))
+    httpx.post(f"{url(2)}/contas", json={"id": 5, "saldoInicial": 0}, headers=login(2))
+    CONTAS.update({2: 100.0, 5: 0.0})
+    total += 100.0
+    r = transferir(2, 2, 5, 30)
+    rel.checar("transferência 2 -> 5 (as duas contas na líder 2): ela coordena e participa duas vezes; COMMIT",
+               r.status_code == 200 and (conta(2)["saldo"], conta(5)["saldo"]) == (70.0, 30.0), r.text[:200])
 
     # --- idempotência ------------------------------------------------------------------
     a = transferir(0, 4, 1, 20, usuario="bruno", chave="fase3-k1")

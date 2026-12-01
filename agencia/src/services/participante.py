@@ -173,7 +173,8 @@ class Participante:
             return "Conta não pertence a esta agência.", "CONTA_DE_OUTRA_AGENCIA"
         conta = estado.contas.obter(op["idConta"])
         if conta is None:
-            return "Conta não encontrada nesta agência.", "CONTA_INEXISTENTE"
+            qual = "origem" if op["tipo"] == "DEBITO" else "destino"
+            return f"Conta de {qual} {op['idConta']} não encontrada.", "CONTA_INEXISTENTE"
         if op["tipo"] != "DEBITO":
             return None, None
         if p.get("usuario") is not None and conta.get("dono") != p["usuario"]:

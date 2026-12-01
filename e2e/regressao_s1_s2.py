@@ -162,9 +162,10 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
                    headers=h(ana, **{"Idempotency-Key": chave_local}), timeout=30)
     rel.checar("reenvio da transferência local com a mesma chave não transfere de novo",
                saldo(0, 0, ana) == 104.7 and saldo(0, 3, ana) == 70, f"{saldo(0, 0, ana)} / {saldo(0, 3, ana)}")
-    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 9, "valor": 5}, headers=h(ana))
-    rel.checar("destino local inexistente -> 404 antes de abrir a transação, sem débito",
-               r.status_code == 404 and saldo(0, 0, ana) == 104.7)
+    r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 9, "valor": 5}, headers=h(ana),
+                   timeout=30)
+    rel.checar("destino local inexistente -> 422 ABORT (voto NAO do crédito), sem débito",
+               r.status_code == 422 and saldo(0, 0, ana) == 104.7, r.text[:200])
     r = httpx.post(f"{url(0)}/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 9999}, headers=h(ana),
                    timeout=30)
     rel.checar("transferência acima do saldo -> 422 ABORT com o motivo (era 400 até o Sprint 3)",

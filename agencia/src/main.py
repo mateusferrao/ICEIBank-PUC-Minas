@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 import traceback
 
 from .respostas import JSONResponseUTF8
@@ -90,6 +91,13 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
     # charset como ISO-8859-1 e mostraria "sincronizaÃ§Ã£o".
     app = FastAPI(title=f"ICEIBank - Agência {id_agencia}", lifespan=lifespan,
                   default_response_class=JSONResponseUTF8)
+
+    # Sprint 4: os erros HTTP (404, 403, 401...) também com charset=utf-8, para o
+    # Windows PowerShell 5.1 mostrar "não" e não "nÃ£o".
+    @app.exception_handler(StarletteHTTPException)
+    async def _erro_http(_request, erro: StarletteHTTPException):
+        return JSONResponseUTF8(status_code=erro.status_code, content={"detail": erro.detail},
+                                headers=getattr(erro, "headers", None))
 
     # Erro de validação (422) sem ecoar o valor recebido: com {"valor": 1e400} o
     # valor vira inf, e o 422 padrão do FastAPI quebrava ao gerar o JSON (virava 500).

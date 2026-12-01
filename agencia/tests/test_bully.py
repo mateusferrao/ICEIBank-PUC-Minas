@@ -33,6 +33,7 @@ class RoteadorAsgi(httpx.AsyncBaseTransport):
         self.apps: dict[str, FastAPI] = {}
         self.fora: set[str] = set()
         self.atraso: dict[str, float] = {}
+        self.atraso_resposta: dict[str, float] = {}
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         host = f"{request.url.host}:{request.url.port}"
@@ -40,7 +41,14 @@ class RoteadorAsgi(httpx.AsyncBaseTransport):
             raise httpx.ConnectError("agência fora do ar", request=request)
         if host in self.atraso:
             await asyncio.sleep(self.atraso[host])
-        return await httpx.ASGITransport(app=self.apps[host]).handle_async_request(request)
+        # Como na rede de verdade: se quem chamou desiste (timeout), a agência que
+        # recebeu continua trabalhando (shield). `atraso_resposta` atrasa só a
+        # volta da resposta.
+        tarefa = asyncio.ensure_future(httpx.ASGITransport(app=self.apps[host]).handle_async_request(request))
+        resposta = await asyncio.shield(tarefa)
+        if host in self.atraso_resposta:
+            await asyncio.sleep(self.atraso_resposta[host])
+        return resposta
 
 
 class RedeBully:

@@ -39,15 +39,38 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
 - **Nomes.** `transacoes.js` vira `agencia/transacoes.py`; o print mantém o nome `transacoes-js.png`, conforme as seções 4.2 e 9.2.
 - **Relógio vetorial.** O roteiro diz que ele "reinicia em zero" (seção 2, Pergunta A3). Aqui ele já era restaurado do log de eventos desde o Sprint 2 e agora também é restaurado do estado durável (regra T3). A Pergunta A3 é respondida com base nisso.
 - **Bully, seção 6.4** ("COORDENADOR de ID menor é recusado"). Já foi implementado no Sprint 3 (`bully.receber_coordenador`). Fica conferido por teste e não é reescrito.
-- **"Reorganizar, não descartar" (seção 4).** A decisão S4-D5 tira o RabbitMQ (consumer e DLQ do Sprint 2) do runtime, porque o 2PC substitui o caminho de crédito. Essa é uma interpretação do roteiro: a seção 2 diz que o problema do Sprint 2 é justamente esse caminho, e o compose da seção 5.7 não tem RabbitMQ. O código do Sprint 2 continua no histórico do git (a195975). A comparação pedida em 7.3.5 com o Sprint 2 é feita pelo teste e pelo relatório E2E do Sprint 2/3 já versionados (`test_dlq.py` e `docs/sprint3/e2e/`), que mostram o débito sem crédito.
+- **"Reorganizar, não descartar" (seção 4).** A decisão S4-D5 tira o RabbitMQ (consumer e DLQ do Sprint 2) do runtime, porque o 2PC substitui o caminho de crédito. Essa é uma interpretação do roteiro: a seção 2 diz que o problema do Sprint 2 é justamente esse caminho, e o compose da seção 5.7 não tem RabbitMQ. O código do Sprint 2 continua no histórico do git (a195975).
+
+  A comparação pedida em 7.3.5 usa a regressão do Sprint 2, rodada ainda com o RabbitMQ na Fase 1 (`docs/sprint4/e2e/fase1-regressao-s1-s2.md`, conciliação): a conta 0 terminou com 69,70, porque o débito de 5 para uma conta inexistente foi para a DLQ e não voltou. A mesma regressão, com o 2PC, está em `fase3-regressao-s1-s2.md` e dá 74,70, sem nenhum débito perdido.
 - **Transição nas Fases 1 e 2.** O compose do Sprint 4 já não tem RabbitMQ. Sem `RABBITMQ_URL`, a agência sobe com um broker ausente e a transferência entre agências pelo caminho antigo responde 503 e estorna o débito. Isso vale até a Fase 3, quando a transferência passa a ser 2PC. A transferência na mesma agência funciona nessas fases.
 - **Códigos de status além dos do roteiro (seção 7.2).** O roteiro prevê 200 (COMMIT), 422 (ABORT com motivos) e 503 (sem líder ou coordenador inacessível). Este projeto mantém os três e acrescenta:
-  - **400**: validação antes do 2PC (origem igual ao destino, valor inválido); era assim desde o Sprint 1.
-  - **404/403**: só quando a conta de origem é **desta** agência e não existe ou não é do usuário. É o contrato dos Sprints 1 a 3, conferido antes de abrir a transação. Quando a origem é de outra agência, quem confere é o participante, e o resultado é o do roteiro: **422 ABORT** com o motivo.
+  - **400**: origem igual ao destino, conferido antes do 2PC; era assim desde o Sprint 1.
+  - **Valor inválido** (zero, negativo, mais de 2 casas): **422** de validação do FastAPI, com `mensagem` "Dados inválidos (...)" e sem campo `resultado`. O roteiro usa 400. O 422 vem do Sprint 1 (pydantic), e o cliente separa os dois casos pelo `resultado`/`codigo`.
+  - **404/403**: só quando a conta de **origem** é desta agência e não existe ou não é do usuário. É o contrato dos Sprints 1 a 3, conferido antes de abrir a transação. O **destino** não é conferido antes: quem diz se ele existe é o voto do participante, e o cliente recebe **422 ABORT** `CONTA_INEXISTENTE`, como na tarefa 7.3-5, inclusive na porta 4000. Quando a origem é de outra agência, também é o participante que confere: 422 ABORT com o motivo.
   - **409 `EM_ANDAMENTO`**: a mesma Idempotency-Key ainda está em votação.
   - **422 com `codigo: CHAVE_REUTILIZADA`**: mesma chave com outro corpo (regra do Sprint 3, D22). O campo `codigo` separa esse caso de um ABORT.
-  - **503 com `codigo`**: `SEM_LIDER` (nada começou) ou `RESULTADO_INCERTO` (o pedido saiu e não houve resposta; repetir com a mesma chave é seguro).
-- **Tempos.** O encaminhamento para a líder usa o timeout de 15 s do roteiro (7.2). O app espera 20 s na transferência, para não desistir antes da agência de entrada.
+  - **503 com `codigo`**:
+    - `SEM_LIDER`: eleição em andamento;
+    - `COORDENADOR_INACESSIVEL`: este pedido não chegou à líder;
+    - `RESULTADO_INCERTO`: o pedido saiu e não houve resposta.
+
+    Nos três, repetir com a mesma chave é seguro.
+  - **409 `EM_ANDAMENTO`** também quando a transação é de **outra** coordenadora, uma líder anterior. A resposta traz `coordenadorDaTransacao`, e a agência de entrada pergunta o resultado a ela.
+  - **Corpo dos erros**: o campo é `detail`, como em todo o projeto desde o Sprint 1 (FastAPI), em vez do `erro` do código Node.
+- **Quando o cliente pode trocar de chave.** Só depois de um resultado certo: 2xx, 400, 403, 404 ou 422. Em qualquer 409, 5xx, 401 ou falta de resposta, o app e o frontend repetem com a **mesma** Idempotency-Key.
+
+  Motivo (revisão técnica da Fase 3, bug 1): um 503 `COORDENADOR_INACESSIVEL` ou `SEM_LIDER` que chega logo depois de um resultado incerto não prova que nada aconteceu. A líder antiga pode ter gravado um COMMIT e cair, e uma chave nova viraria uma segunda transferência.
+- **Tempos.** O encaminhamento para a líder usa o timeout de 15 s do roteiro (7.2), com um limite total por `asyncio.timeout`; se a resposta não vier, a agência ainda pergunta o status por até 2 s. O app espera 20 s na transferência. A regra T2 citava "~8 s" e "~10 s"; valem estes números.
+- **Troca de líder no meio de uma transação (revisão técnica da Fase 3, bugs 2 e 3).**
+  - A nova líder que recebe um txId ligado a outra coordenadora **não** decide por ela: não grava `2PC_DECISAO_*` nem comprovante. Ela registra `2PC_DELEGADA_A_OUTRA_COORDENADORA` e só desfaz o que tivesse ficado ligado a ela mesma.
+  - O `/2pc/status` dessa líder devolve `coordenadaPor`, e quem pergunta vai até a dona.
+  - Quando o resultado vem da coordenadora antiga, a agência de entrada também compara a impressão do pedido: a mesma chave com outro valor dá 422 `CHAVE_REUTILIZADA`.
+- **Eventos novos do coordenador:**
+  - `2PC_ENTREGA_RECUSADA`: o participante recusou a decisão de forma definitiva (409 com código);
+  - `2PC_DELEGADA_A_OUTRA_COORDENADORA`.
+
+  `2PC_DECISAO_ENVIADA` é registrado na 1ª tentativa e depois a cada 20, porque a reentrega tenta a cada 3 s.
+- **Transferência sincronizada bloqueada por reserva.** Fica 422, ao contrário do saque (S4-D12): a chave já virou um ABORT gravado, e repeti-la não muda o resultado. Para tentar de novo, a operação precisa de uma chave nova. O app não manda transferência pela fila offline (D8).
 - **Sem Idempotency-Key.** O txId é um `uuid4`: sem chave não há como reconhecer um reenvio, como em toda a API desde o Sprint 1.
 - **`BULLY=0` (sem eleição).** A própria agência coordena o 2PC. Isso serve aos testes de uma agência só e ao `demo-sprint2.ps1`; com o Bully ligado e sem líder, a resposta é 503 `SEM_LIDER`, como no roteiro.
 - **Unidade do valor.** O evento do comprovante e o comprovante levam `valor` em **reais**, a mesma unidade da API. Internamente o saldo continua em centavos.
@@ -61,10 +84,9 @@ O roteiro dá código em Node. Aqui o backend é Python/FastAPI, seção 2.2.
    - O participante em dúvida pergunta **ao coordenador gravado**, nunca à líder atual.
    - Isso impede que uma troca de líder no meio da transação produza duas decisões para o mesmo txId.
 2. **Chave de idempotência em erro incerto.**
-   - `503 SEM_LIDER`: nada começou, então a chave pode ser descartada.
    - `503 RESULTADO_INCERTO`: o pedido saiu e não houve resposta. Antes de responder, a agência consulta `/2pc/status` por ~2 s.
-   - O app guarda a chave em `RESULTADO_INCERTO` e em `409 EM_ANDAMENTO`.
-   - Orçamento de tempo: voto (2 s) < encaminhamento (~8 s) < timeout do app (~10 s).
+   - O cliente só troca de chave depois de um resultado certo (ver "Quando o cliente pode trocar de chave" acima, que substitui a versão anterior desta regra).
+   - Orçamento de tempo: voto (2 s) < encaminhamento (15 s) < timeout do app (20 s).
 3. **Relógio restaurado também do estado.** Isso vale para os vetores das contas e dos registros 2PC, e não só do log. Assim o relógio não regride se o processo cair entre `salvar()` e `registrar()`.
 4. **JSON.** Ao carregar, as chaves inteiras voltam a ser `int`. As impressões de idempotência são gravadas e comparadas como listas.
 5. **Impressão do txId.** O `txId` é derivado da `Idempotency-Key`. O registro guarda a impressão `(usuario, idOrigem, idDestino, centavos)`; a mesma chave com outro corpo dá 422.

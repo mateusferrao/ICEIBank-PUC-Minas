@@ -74,8 +74,8 @@ def capturar(nome: str, script: str, espera: float, logs: str | None = None, lar
     arq.write_text(PRELUDIO + _no_escopo_do_script(script) + "\nStart-Sleep -Seconds 3600\n", encoding="utf-8")
     janelas = []
     if logs:
-        janelas.append(xterm("docker compose logs", "104x64+1145+0",
-                             f"docker compose logs -f --no-log-prefix=false --tail 0 {logs} 2>&1 | grep --line-buffered -v 'GET /health'", fs=9))
+        janelas.append(xterm("docker compose logs -f", "112x64+1095+0",
+                             f"docker compose logs -f --no-color --tail 0 {logs}", fs=9))
         time.sleep(1.5)
     janelas.append(xterm("Windows PowerShell", largura_ps,
                          f"env -u LC_ALL LANG=pt_BR.UTF-8 pwsh -NoProfile -File {arq}"))
@@ -133,5 +133,40 @@ Cmd 'Invoke-RestMethod -Uri "http://localhost:4001/bully/lider" | Format-List'
 '''.replace("{TOKEN}", CARREGAR_TOKEN), espera=14)
 
 
+SALDOS = r'''
+Cmd '$a1 = @{ Authorization = "Bearer $((Invoke-RestMethod -Uri "http://localhost:4001/auth/login" -Method Post -ContentType "application/json" -Body ''{"usuario":"ana","senha":"senha-ana"}'').token)" }'
+Cmd '@((Invoke-RestMethod -Uri "http://localhost:4000/contas/0" -Headers $auth), (Invoke-RestMethod -Uri "http://localhost:4001/contas/1" -Headers $a1)) | Format-Table id, saldo, reservado, disponivel'
+'''
+
+LOGS_2PC = "agencia-0 agencia-1 agencia-2 2>&1 | grep --line-buffered -E '2PC_|FALHA'"
+
+
+def _contas_fase3() -> None:
+    import httpx
+
+    from compose import login, subir_do_zero, url
+    subir_do_zero()
+    esperar_lider(2)
+    for c, saldo in ((0, 1000), (1, 500)):
+        httpx.post(f"{url(c % 3)}/contas", json={"id": c, "nomeAluno": "Ana", "saldoInicial": saldo},
+                   headers=login(c % 3))
+
+
+def fase3() -> None:
+    _contas_fase3()
+    capturar("2pc-commit", largura_ps="120x64+0+0", script=r'''
+Cmd 'Get-Date'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+''' + SALDOS + r'''
+Cmd 'Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":100}'' | Format-List txId, resultado, coordenador, mensagem'
+''' + SALDOS + "\nCmd 'Get-Date'\n", espera=18, logs=LOGS_2PC)
+    capturar("2pc-abort", largura_ps="120x64+0+0", script=r'''
+Cmd 'Get-Date'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+''' + SALDOS + r'''
+Cmd 'try { Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":5000}'' } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message | ConvertFrom-Json | Format-List txId, resultado, motivos, coordenador, detail }'
+''' + SALDOS + "\nCmd 'Get-Date'\n", espera=18, logs=LOGS_2PC)
+
+
 if __name__ == "__main__":
-    {"fase1": fase1}[sys.argv[1]]()
+    {"fase1": fase1, "fase3": fase3}[sys.argv[1]]()

@@ -84,8 +84,10 @@ const Api = {
       delete this._chaveIncerta[operacao];
       return resposta;
     } catch (erro) {
-      const codigo = erro.dados && erro.dados.codigo;
-      if (erro.status === 0 || codigo === "RESULTADO_INCERTO" || codigo === "EM_ANDAMENTO") {
+      // Resultado certo só com 400, 403, 404 ou 422: em qualquer outro caso (409,
+      // 5xx, 401, sem resposta) a transferência pode ter acontecido, e a próxima
+      // tentativa usa a mesma chave.
+      if (![400, 403, 404, 422].includes(erro.status)) {
         this._chaveIncerta[operacao] = chave;
       } else {
         delete this._chaveIncerta[operacao];

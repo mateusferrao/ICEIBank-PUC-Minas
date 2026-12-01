@@ -30,12 +30,19 @@ def test_transferencia_local_saldo_insuficiente_aborta_com_422(cliente):
     assert (c["saldo"], c["reservado"]) == (10.0, 0.0)  # sem efeito residual
 
 
-def test_destino_inexistente_mesma_agencia_404_antes_do_2pc(cliente):
+def test_destino_inexistente_mesma_agencia_aborta_pelo_voto(cliente):
     cliente.post("/contas", json={"id": 0, "saldoInicial": 100})
-    # conta 3 é da agência 0 mas não existe -> 404 sem abrir transação
+    # conta 3 é da agência 0 mas não existe: o voto do crédito é NAO (tarefa 7.3-5)
     r = cliente.post("/transferencias", json={"idOrigem": 0, "idDestino": 3, "valor": 30})
-    assert r.status_code == 404
-    assert cliente.get("/contas/0").json()["saldo"] == 100.0
+    assert r.status_code == 422 and r.json()["codigos"] == ["CONTA_INEXISTENTE"]
+    assert "Conta de destino 3 não encontrada" in r.json()["detail"]
+    c = cliente.get("/contas/0").json()
+    assert (c["saldo"], c["reservado"]) == (100.0, 0.0)
+
+
+def test_erros_http_saem_com_charset_utf8(cliente):
+    r = cliente.get("/contas/42")
+    assert r.status_code == 404 and "charset=utf-8" in r.headers["content-type"]
 
 
 def test_origem_igual_destino_400(cliente):

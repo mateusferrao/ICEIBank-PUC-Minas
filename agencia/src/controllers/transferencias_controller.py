@@ -28,7 +28,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import Header, HTTPException, Request
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from .. import config
 from ..models import TransferenciaIn, Vetor, reais_para_centavos
@@ -49,8 +49,14 @@ class CoordenarIn(BaseModel):
     idOrigem: Annotated[StrictInt, Field(ge=0)]
     idDestino: Annotated[StrictInt, Field(ge=0)]
     valor: float = Field(..., gt=0, allow_inf_nan=False)
-    usuario: Annotated[str, Field(max_length=50)] | None = None
+    usuario: Annotated[str, Field(min_length=1, max_length=50)]  # obrigatório: a posse é conferida no voto
     vetorEsperado: Vetor | None = None
+
+    @model_validator(mode="after")
+    def _contas_diferentes(self):
+        if self.idOrigem == self.idDestino:
+            raise ValueError("origem e destino devem ser contas diferentes")
+        return self
 
 
 def _sem_lider(detalhe: str) -> tuple[int, dict]:
@@ -76,30 +82,37 @@ async def executar(estado, *, tx_id: str, id_origem: int, id_destino: int, valor
         status, corpo = await _encaminhar(estado, lider, pedido)
     if status == 409 and corpo.get("coordenadorDaTransacao") is not None:
         # Uma líder anterior coordena esta transação: o resultado real é o dela.
-        decidido = await _perguntar_status(estado, corpo["coordenadorDaTransacao"], tx_id)
+        decidido = await _perguntar_status(estado, corpo["coordenadorDaTransacao"], tx_id, _impressao(pedido))
         if decidido is not None:
             return decidido
     return status, corpo
+
+
+def _impressao(pedido: dict) -> list:
+    return [pedido["usuario"], pedido["id_origem"], pedido["id_destino"], reais_para_centavos(pedido["valor"])]
 
 
 async def _encaminhar(estado, lider: int, pedido: dict) -> tuple[int, dict]:
     corpo = {"txId": pedido["tx_id"], "idOrigem": pedido["id_origem"], "idDestino": pedido["id_destino"],
              "valor": pedido["valor"], "usuario": pedido["usuario"], "vetorEsperado": pedido["vetor_esperado"]}
     try:
-        r = await estado.coordenador.cliente.post(
-            f"{config.url_agencia(lider)}/2pc/coordenar", json=corpo,
-            headers={"x-token-interno": config.token_interno()}, timeout=TIMEOUT_ENCAMINHAR_S)
+        async with asyncio.timeout(TIMEOUT_ENCAMINHAR_S):
+            r = await estado.coordenador.cliente.post(
+                f"{config.url_agencia(lider)}/2pc/coordenar", json=corpo,
+                headers={"x-token-interno": config.token_interno()}, timeout=TIMEOUT_ENCAMINHAR_S)
     except (httpx.ConnectError, httpx.ConnectTimeout):
         # O pedido nem chegou: com certeza nada foi aplicado.
-        return 503, {"detail": f"A coordenadora (agência {lider}) está inacessível. Nada foi aplicado; tente de novo.",
+        return 503, {"detail": f"A coordenadora (agência {lider}) está inacessível e este pedido não chegou a ela. "
+                               "Tente de novo: a mesma transferência não é aplicada duas vezes.",
                      "codigo": "COORDENADOR_INACESSIVEL"}
-    except httpx.HTTPError:
+    except (httpx.HTTPError, asyncio.TimeoutError):
         # O pedido saiu e a resposta não veio: pode ter acontecido.
-        decidido = await _esperar_decisao(estado, lider, pedido["tx_id"])
+        decidido = await _esperar_decisao(estado, lider, pedido["tx_id"], _impressao(pedido))
         if decidido is not None:
             return decidido
-        return 503, {"detail": "A coordenadora não respondeu a tempo. A transferência pode ter sido concluída: "
-                               "repita com a mesma Idempotency-Key para saber o resultado.",
+        return 503, {"detail": "A coordenadora não respondeu a tempo e a transferência pode ter sido concluída. "
+                               "Tente a mesma transferência de novo para saber o resultado: o reenvio não "
+                               "transfere duas vezes.",
                      "codigo": "RESULTADO_INCERTO", "txId": pedido["tx_id"]}
     try:
         dados = r.json()
@@ -110,23 +123,32 @@ async def _encaminhar(estado, lider: int, pedido: dict) -> tuple[int, dict]:
     return r.status_code, dados
 
 
-async def _perguntar_status(estado, agencia: int, tx_id: str) -> tuple[int, dict] | None:
+async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
+                            saltos: int = 1) -> tuple[int, dict] | None:
     try:
-        r = await estado.coordenador.cliente.get(f"{config.url_agencia(agencia)}/2pc/status/{tx_id}",
-                                                 headers={"x-token-interno": config.token_interno()}, timeout=2.0)
-        decisao = r.json().get("decisao") if r.status_code == 200 else None
-    except (httpx.HTTPError, ValueError, AttributeError):
+        async with asyncio.timeout(2.0):
+            r = await estado.coordenador.cliente.get(f"{config.url_agencia(agencia)}/2pc/status/{tx_id}",
+                                                     headers={"x-token-interno": config.token_interno()}, timeout=2.0)
+        dados = r.json() if r.status_code == 200 else {}
+        decisao = dados.get("decisao")
+    except (httpx.HTTPError, ValueError, AttributeError, asyncio.TimeoutError):
         return None
-    if decisao not in ("COMMIT", "ABORT"):
+    if dados.get("coordenadaPor") is not None and saltos > 0:
+        # Essa agência não é a dona: pergunta a quem é.
+        return await _perguntar_status(estado, dados["coordenadaPor"], tx_id, impressao, saltos - 1)
+    if decisao not in ("COMMIT", "ABORT") or dados.get("coordenadaPor") is not None:
         return None
+    if dados.get("impressao") is not None and dados["impressao"] != impressao:
+        return 422, {"detail": "Esta Idempotency-Key já foi usada para outra transferência.",
+                     "codigo": "CHAVE_REUTILIZADA", "txId": tx_id}
     return (200 if decisao == "COMMIT" else 422), {"txId": tx_id, "resultado": decisao, "motivos": [], "codigos": [],
                                                     "coordenador": agencia, "consultadoNaCoordenadora": True}
 
 
-async def _esperar_decisao(estado, agencia: int, tx_id: str) -> tuple[int, dict] | None:
+async def _esperar_decisao(estado, agencia: int, tx_id: str, impressao: list) -> tuple[int, dict] | None:
     fim = asyncio.get_running_loop().time() + ESPERA_RESULTADO_INCERTO_S
     while asyncio.get_running_loop().time() < fim:
-        decidido = await _perguntar_status(estado, agencia, tx_id)
+        decidido = await _perguntar_status(estado, agencia, tx_id, impressao)
         if decidido is not None:
             return decidido
         await asyncio.sleep(0.5)
@@ -168,8 +190,9 @@ def validar_antes(estado, body: TransferenciaIn, usuario: str) -> None:
         if origem is None:
             raise HTTPException(status_code=404, detail="Conta de origem não encontrada nesta agência.")
         garantir_posse(origem, usuario)
-    if config.agencia_responsavel(body.idDestino) == estado.id_agencia and not estado.contas.existe(body.idDestino):
-        raise HTTPException(status_code=404, detail="Conta de destino não encontrada.")
+    # O destino NÃO é conferido aqui (nem quando é desta agência): quem diz se ele
+    # existe é o voto do participante, e o cliente recebe o 422 ABORT do 2PC,
+    # como na tarefa 7.3-5 do roteiro.
 
 
 async def transferir(request: Request, body: TransferenciaIn, usuario: UsuarioAutenticado,
