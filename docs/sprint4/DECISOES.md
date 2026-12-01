@@ -206,13 +206,31 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
 - **`serverless/empacotar.ps1`.** Faz o item 2 da tarefa (o mesmo `Compress-Archive`) para as **duas** funções e funciona de qualquer pasta. Foi executado aqui no PowerShell 7 em Linux; no Windows, `powershell -ExecutionPolicy Bypass -File serverless\empacotar.ps1`.
 - **`DISABLE_DEPRECATION_NOTICE: "1"` no serviço `localstack` do compose.** O `awslocal` desta versão da imagem imprime, a cada comando, um aviso de que é legado (recomenda o `lstk aws`). A variável é lida pelo próprio `awslocal` da imagem (conferido no código dele) e só desliga o aviso. Os comandos do roteiro continuam iguais.
 - **Rede das Lambdas.** A documentação do LocalStack diz que `LAMBDA_DOCKER_NETWORK` (padrão `bridge`) "precisa ser a rede do container do LocalStack". O compose do roteiro não define essa variável, e as duas funções rodaram e alcançaram o LocalStack sem ela neste ambiente. Ela não foi acrescentada: se no Windows a Lambda não alcançar o LocalStack, é o primeiro ponto a verificar.
-- **Outbox.** A decisão grava uma entrada `outbox[txId]` com o evento **só quando a nuvem está ligada** (`SNS_TOPIC_ARN`), no mesmo `salvar()` da decisão. Quando o SNS aceita o evento, a entrada sai. Quando a publicação falha, ela fica PENDENTE e conta as tentativas.
-  - Na Fase 5 (modo do roteiro, melhor esforço), nada reenvia as pendentes. O publicador que as reenvia é a funcionalidade adicional (Fase 6).
-  - Antes da revisão técnica, a entrada era gravada sempre e nunca saía, e o arquivo de estado crescia a cada decisão.
+- **Outbox.** Ver a seção "Funcionalidade adicional (Fase 6): padrão outbox" abaixo. Com `OUTBOX=0`, o comportamento é o do roteiro, que é o que a Fase 5 testou.
 - **Duas observações da revisão técnica, mantidas:**
   - **Ordem das gravações da `gerar-comprovante`.** Ela grava o S3 antes do `PutCommand` condicional do DynamoDB, como no roteiro. Numa reentrega, o JSON do S3 ganha um `emitidoEm` novo e o índice fica com o da 1ª vez. O E2E mostra isso. Gravar o S3 só depois do DynamoDB manteria os dois iguais, mas afastaria a Lambda do código do roteiro.
   - **Timeouts e DNS.** O `connect_timeout` e o `read_timeout` de 2 s limitam a conexão e a leitura (o E2E pausa o LocalStack e mede), mas não a resolução de nome. Com o container parado, o DNS do Docker responde na hora, e a falha é imediata.
 - **Commits da Parte F.** O roteiro (10.6, item 11) faz um único commit com a mensagem `feat(nuvem): localstack com sns, sqs, lambda, s3 e dynamodb`. Aqui a parte foi feita em vários commits pequenos (código, E2E, prints, correções das revisões). O commit que fecha a Fase 5 usa a mensagem literal do roteiro.
+
+## Funcionalidade adicional (Fase 6): padrão outbox
+
+**O problema (Pergunta F3).** No modo do roteiro, a publicação do comprovante é uma tentativa só, logo depois da decisão. A Fase 5 mostrou três jeitos de perder o comprovante de uma transferência que aconteceu:
+- **LocalStack fora do ar** na hora: o evento se perde;
+- **coordenadora cai** entre gravar a decisão e publicar: a recuperação não republica;
+- **aborto presumido** decidido pela recuperação: nunca é publicado.
+
+**O que foi feito** (`agencia/src/services/eventos_nuvem.py`, `coordenador._decidir`):
+- **Gravação.** O evento é gravado no `outbox` do estado **no mesmo `salvar()` da decisão**: as duas coisas vão juntas para o disco, ou nenhuma vai.
+- **1ª tentativa.** Acontece logo depois da decisão, como antes. Se o SNS aceita, a entrada sai do outbox (gravando).
+- **Publicador em segundo plano.** A cada `OUTBOX_INTERVALO_S` (3 s), ele tenta de novo cada entrada pendente, até o SNS aceitar. Como a entrada está no disco, isso continua depois de uma queda da agência. O aborto presumido da recuperação também entra no outbox e é publicado.
+- **Só publica se o tópico tem inscrição** (`list_subscriptions_by_topic`, conferido no máximo a cada 10 s). Logo depois de o LocalStack reiniciar (ele não guarda estado), ou com o `init.sh` rodado pela metade, o tópico pode existir sem a fila. Publicar ali "dá certo" e o evento vai para ninguém. Nesse caso, a entrada fica pendente.
+- **Concorrência.** A 1ª tentativa e o publicador não publicam o mesmo txId ao mesmo tempo.
+- **Duplicatas.** Ainda podem acontecer: a agência pode cair entre o SNS aceitar e a entrada sair do disco. São inofensivas, porque a `gerar-comprovante` é idempotente. A entrega é "pelo menos uma vez" de ponta a ponta.
+- **Log.** Com a nuvem fora por muito tempo, o publicador tenta a cada 3 s. O `NUVEM_PUBLICACAO_FALHOU` (e a gravação do contador de tentativas) só sai na 1ª tentativa e a cada 20. O `NUVEM_EVENTO_PUBLICADO` traz `tentativa` e `pelo: outbox` quando foi o publicador.
+- **Observabilidade.** `GET /2pc/transacoes` inclui o outbox, e o `transacoes.py` mostra `[outbox] N evento(s) de comprovante pendente(s)`.
+- **`OUTBOX=0`** volta ao modo do roteiro: uma tentativa, sem nada no outbox. Serve para comparar e para responder à F8 nos dois modos.
+
+**Por que esta.** É a resposta da própria Pergunta F3, faz sentido para um banco (o cliente não fica sem comprovante) e reaproveita o que o projeto já tem: a gravação atômica do estado e a Lambda idempotente. Ela foi escolhida pelo aluno (S4-D3).
 
 ## Dívidas conhecidas (apontadas nas revisões e não corrigidas)
 

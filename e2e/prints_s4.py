@@ -359,5 +359,27 @@ Cmd 'Get-Date'
 """.replace("{API}", API_COMPROVANTES))
 
 
+def fase6() -> None:
+    """Funcionalidade adicional (outbox): LocalStack parado -> a transferência
+    conclui e o evento fica pendente no outbox -> LocalStack de volta + init.sh ->
+    o comprovante aparece sozinho."""
+    _nuvem_do_zero()
+    capturar("funcionalidade-adicional", largura_ps="132x72+0+0", fs=10, espera=80,
+             logs="agencia-2 2>&1 | grep --line-buffered -E 'NUVEM_|nuvem:'", script=r"""
+Cmd 'Get-Date'
+Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
+Cmd 'docker compose stop localstack'
+Cmd '$tr = Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":40}''; $tr | Format-List txId, resultado'
+Cmd 'Push-Location agencia; .venv/bin/python transacoes.py | Select-String "===|outbox|tentativas"; Pop-Location'
+Cmd 'docker compose start localstack'
+Cmd 'do { Start-Sleep -Seconds 2 } until ($(try { (Invoke-RestMethod -Uri "http://localhost:4566/_localstack/health" -TimeoutSec 2).services.lambda } catch { $null }))'
+Cmd 'docker compose exec localstack sh /scripts/init.sh | Select-Object -Last 1'
+Cmd 'do { Start-Sleep -Seconds 2 } until ($(try { Invoke-RestMethod -Uri "{API}/$($tr.txId)" } catch { $null }))'
+Cmd '(Invoke-RestMethod -Uri "{API}/$($tr.txId)").comprovante | Format-List txId, resultado, valor, coordenador, decididaEm, emitidoEm'
+Cmd 'Push-Location agencia; $o = .venv/bin/python transacoes.py | Select-String "outbox"; Pop-Location; if ($o) { $o } else { "transacoes.py: nenhum evento pendente no outbox" }'
+Cmd 'Get-Date'
+""".replace("{API}", API_COMPROVANTES))
+
+
 if __name__ == "__main__":
-    {"fase1": fase1, "fase3": fase3, "fase4": fase4, "fase5": fase5}[sys.argv[1]]()
+    {"fase1": fase1, "fase3": fase3, "fase4": fase4, "fase5": fase5, "fase6": fase6}[sys.argv[1]]()
