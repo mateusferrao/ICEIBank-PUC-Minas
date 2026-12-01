@@ -63,44 +63,47 @@ código.
 <!-- funcionalidades-s4:inicio -->
 | Parte | Funcionalidade | Implementação |
 |---|---|---|
-| A (5) | Estado durável gravado de forma atômica (temporário, fsync, `os.replace`, fsync da pasta) | [`EstadoDuravel.salvar`](agencia/src/services/armazenamento.py#L78) |
-| A (5) | Carga do estado na subida (contas, coordenações, participações, idempotência, outbox) | [`EstadoDuravel.carregar`](agencia/src/services/armazenamento.py#L62) |
+| A (5) | Estado durável gravado de forma atômica (temporário, fsync, `os.replace`, fsync da pasta) | [`EstadoDuravel.salvar`](agencia/src/services/armazenamento.py#L83) |
+| A (5) | Carga do estado na subida (contas, coordenações, participações, idempotência, outbox) | [`EstadoDuravel.carregar`](agencia/src/services/armazenamento.py#L66) |
 | A (5) | Pasta de dados configurável (`DATA_DIR`, volume `/dados` no container) | [`diretorio_dados`](agencia/src/services/armazenamento.py#L33), [Dockerfile](agencia/Dockerfile#L18) |
-| A (5) | Relógio vetorial restaurado do log e do estado ao subir | [`main.py`](agencia/src/main.py#L150), [`RelogioVetorial.restaurar`](agencia/src/services/vetorial.py#L44) |
+| A (5) | Relógio vetorial restaurado do log e do estado ao subir | [`main.py`](agencia/src/main.py#L154), [`RelogioVetorial.restaurar`](agencia/src/services/vetorial.py#L44) |
 | A (5) | Saldo `reservado` e `disponivel` em cada conta | [`conta_para_resposta`](agencia/src/controllers/contas_controller.py#L36) |
-| A (5) | Saque acima do disponível: 422, dizendo quanto está reservado | [`_aplicar`](agencia/src/controllers/contas_controller.py#L191) |
-| A (5) | Idempotência persistida (sobrevive ao reinício) | [`Idempotencia.concluir`](agencia/src/services/idempotencia.py#L54) |
+| A (5) | Saque acima do disponível: 422, dizendo quanto está reservado | [`_aplicar`](agencia/src/controllers/contas_controller.py#L185) |
+| A (5) | Idempotência persistida (sobrevive ao reinício) | [`Idempotencia.concluir`](agencia/src/services/idempotencia.py#L40) |
 | A (5) | Rotas internas exigem `x-token-interno` (comparação em tempo constante) | [`exigir_token_interno`](agencia/src/security.py#L43) |
-| A (5) | A agência não sobe sem `TOKEN_INTERNO` | [`main.py`](agencia/src/main.py#L67) |
-| A (5) | 3 agências em containers, volume nomeado por agência e `restart: on-failure` | [`docker-compose.yml`](docker-compose.yml#L13), [volumes](docker-compose.yml#L81) |
+| A (5) | A agência não sobe sem `TOKEN_INTERNO` | [`main.py`](agencia/src/main.py#L68) |
+| A (5) | 3 agências em containers, volume nomeado por agência e `restart: on-failure` | [`docker-compose.yml`](docker-compose.yml#L13), [volumes](docker-compose.yml#L82) |
+| A (5) | Eventos do log gravados junto com o estado e escritos na subida se faltarem (extrato) | [`salvar_com_log`](agencia/src/services/armazenamento.py#L117), [`recuperar_log`](agencia/src/services/armazenamento.py#L127) |
 | B (6) | Rotas do participante: `/2pc/preparar`, `/2pc/decidir`, `/2pc/status`, `/2pc/transacoes` | [`protocolo_controller.py`](agencia/src/controllers/protocolo_controller.py#L13) |
-| B (6) | Preparar: confere posse e disponível, reserva e só então vota SIM | [`Participante.preparar`](agencia/src/services/participante.py#L99) |
-| B (6) | Motivos do voto NÃO (saldo, conta inexistente, vínculo a outra coordenadora, conflito de vetor) | [`_motivo_para_nao`](agencia/src/services/participante.py#L167) |
-| B (6) | Decidir idempotente; ABORT desconhecido vira lápide | [`Participante.decidir`](agencia/src/services/participante.py#L194), [lápide](agencia/src/services/participante.py#L215) |
-| B (6) | Resolução de dúvida: pergunta à coordenadora gravada a cada 3 s | [`resolver_em_duvida`](agencia/src/services/participante.py#L275) |
+| B (6) | Preparar: confere posse e disponível, reserva e só então vota SIM | [`Participante.preparar`](agencia/src/services/participante.py#L104) |
+| B (6) | Motivos do voto NÃO (saldo, conta inexistente, vínculo a outra coordenadora, conflito de vetor) | [`_motivo_para_nao`](agencia/src/services/participante.py#L172) |
+| B (6) | Decidir idempotente; ABORT desconhecido vira lápide | [`Participante.decidir`](agencia/src/services/participante.py#L199), [lápide](agencia/src/services/participante.py#L220) |
+| B (6) | Resolução de dúvida: pergunta à coordenadora gravada a cada 3 s (na hora, para o que veio do disco) | [`resolver_em_duvida`](agencia/src/services/participante.py#L281), [na subida](agencia/src/services/participante.py#L85) |
 | B/D | Injeção de falhas (`FALHA_2PC`, 4 pontos, marcador por ponto) | [`falhar`](agencia/src/services/falhas.py#L59), [compose](docker-compose.yml#L17) |
-| C (7) | Transferência pública: qualquer agência aceita e encaminha à líder | [`transferir`](agencia/src/controllers/transferencias_controller.py#L209), [`_encaminhar`](agencia/src/controllers/transferencias_controller.py#L95) |
-| C (7) | txId estável a partir da `Idempotency-Key` (uuid5) | [`derivar_tx_id`](agencia/src/services/coordenador.py#L48) |
-| C (7) | Coordenação: PREPARANDO, votos em paralelo (2 s), decisão, entrega | [`Coordenador.coordenar`](agencia/src/services/coordenador.py#L117), [`_pedir_voto`](agencia/src/services/coordenador.py#L251) |
-| C (7) | Decisão durável (e o evento do outbox no mesmo `salvar()`) | [`_decidir`](agencia/src/services/coordenador.py#L217) |
-| C (7) | Reentrega da decisão a cada 3 s até todos confirmarem | [`reentregar_pendentes`](agencia/src/services/coordenador.py#L323) |
-| C (7) | Recuperação na subida: PREPARANDO vira ABORT presumido | [`recuperar`](agencia/src/services/coordenador.py#L335), [chamada no `main.py`](agencia/src/main.py#L75) |
-| C (7) | Resultado incerto (503) e consulta ao `/2pc/status` | [`_esperar_decisao`](agencia/src/controllers/transferencias_controller.py#L158), [`status_de`](agencia/src/services/coordenador.py#L345) |
-| C (7) | Delegação quando um participante já está vinculado a outra coordenadora | [`_delegar`](agencia/src/services/coordenador.py#L192) |
-| C (7) | Sincronização offline (tipo TRANSFERENCIA) também pelo 2PC | [`sincronizar`](agencia/src/controllers/contas_controller.py#L315) |
+| C (7) | Transferência pública: qualquer agência aceita e encaminha à líder | [`transferir`](agencia/src/controllers/transferencias_controller.py#L228), [`_encaminhar`](agencia/src/controllers/transferencias_controller.py#L99) |
+| C (7) | txId estável a partir da `Idempotency-Key` (uuid5) | [`derivar_tx_id`](agencia/src/services/coordenador.py#L49) |
+| C (7) | Coordenação: PREPARANDO, votos em paralelo (2 s), decisão, entrega | [`Coordenador.coordenar`](agencia/src/services/coordenador.py#L118), [`_pedir_voto`](agencia/src/services/coordenador.py#L274) |
+| C (7) | Decisão durável (e o evento do outbox no mesmo `salvar()`) | [`_decidir`](agencia/src/services/coordenador.py#L240) |
+| C (7) | Reentrega da decisão a cada 3 s até todos confirmarem | [`reentregar_pendentes`](agencia/src/services/coordenador.py#L370) |
+| C (7) | Recuperação na subida: PREPARANDO vira ABORT presumido | [`recuperar`](agencia/src/services/coordenador.py#L382), [chamada no `main.py`](agencia/src/main.py#L76) |
+| C (7) | Aborto presumido só vira resultado depois de entregue (outra líder pode ser a dona) | [`_aborto_presumido_sem_confirmar`](agencia/src/services/coordenador.py#L230), [recusa VINCULADA](agencia/src/services/coordenador.py#L366) |
+| C (7) | Delegação mútua entre duas coordenadoras vira ABORT definitivo | [`_perguntar_status`](agencia/src/controllers/transferencias_controller.py#L145) |
+| C (7) | Resultado incerto (503) e consulta ao `/2pc/status` | [`_esperar_decisao`](agencia/src/controllers/transferencias_controller.py#L177), [`status_de`](agencia/src/services/coordenador.py#L392) |
+| C (7) | Delegação quando um participante já está vinculado a outra coordenadora | [`_delegar`](agencia/src/services/coordenador.py#L208) |
+| C (7) | Sincronização offline (tipo TRANSFERENCIA) também pelo 2PC | [`sincronizar`](agencia/src/controllers/contas_controller.py#L318) |
 | C (7) | Renúncia da líder recusada (409) com votação 2PC aberta | [`ServicoBully.renunciar`](agencia/src/services/bully.py#L515) |
 | E (9) | Observabilidade: estado das transações 2PC das 3 agências | [`transacoes.py`](agencia/transacoes.py#L53) |
-| F (10) | Publicação da decisão no SNS (boto3 em thread, timeouts de 2 s) | [`_publicar`](agencia/src/services/eventos_nuvem.py#L138), [`_cliente_sns`](agencia/src/services/eventos_nuvem.py#L75) |
-| F (10) | LocalStack no compose (profile `nuvem`) | [`docker-compose.yml`](docker-compose.yml#L64) |
-| F (10) | Recursos: SNS, SQS, S3, DynamoDB, IAM, Lambdas e API Gateway (idempotente) | [`init.sh`](localstack/init.sh#L31), [API Gateway](localstack/init.sh#L103) |
-| F (10) | Lambda `gerar-comprovante` (Node): S3 + DynamoDB condicional | [`handler`](serverless/gerar-comprovante/index.mjs#L23), [escrita condicional](serverless/gerar-comprovante/index.mjs#L46) |
+| F (10) | Publicação da decisão no SNS (boto3 em thread, timeouts de 2 s) | [`_publicar`](agencia/src/services/eventos_nuvem.py#L139), [`_cliente_sns`](agencia/src/services/eventos_nuvem.py#L76) |
+| F (10) | LocalStack no compose (profile `nuvem`) | [`docker-compose.yml`](docker-compose.yml#L65) |
+| F (10) | Recursos: SNS, SQS, S3, DynamoDB, IAM, Lambdas e API Gateway (idempotente) | [`init.sh`](localstack/init.sh#L31), [API Gateway](localstack/init.sh#L108) |
+| F (10) | Lambda `gerar-comprovante` (Node): S3 + DynamoDB condicional | [`handler`](serverless/gerar-comprovante/index.mjs#L40), [escrita condicional](serverless/gerar-comprovante/index.mjs#L56) |
 | F (10) | Lambda `consultar-comprovante` (Python): 200, 404, 400 | [`handler`](serverless/consultar-comprovante/lambda_function.py#L64) |
 | F (10) | Empacotamento das duas Lambdas | [`empacotar.ps1`](serverless/empacotar.ps1#L16) |
-| Extra | Outbox: entrada gravada junto com a decisão | [`_decidir`](agencia/src/services/coordenador.py#L228) |
-| Extra | Outbox: publicador que reenvia até o SNS aceitar | [`_laco_outbox`](agencia/src/services/eventos_nuvem.py#L200), [`drenar`](agencia/src/services/eventos_nuvem.py#L186) |
-| Extra | Outbox: só publica se o tópico tem inscrição | [`_enviar`](agencia/src/services/eventos_nuvem.py#L117) |
-| Extra | Outbox: liga e desliga pela variável `OUTBOX` | [`outbox_ligado`](agencia/src/services/eventos_nuvem.py#L49) |
-| Extra | Outbox visível no `/2pc/transacoes` e no `transacoes.py` | [rota](agencia/src/controllers/protocolo_controller.py#L39), [`transacoes.py`](agencia/transacoes.py#L89) |
+| Extra | Outbox: entrada gravada junto com a decisão | [`_decidir`](agencia/src/services/coordenador.py#L251) |
+| Extra | Outbox: publicador que reenvia até o SNS aceitar | [`_laco_outbox`](agencia/src/services/eventos_nuvem.py#L201), [`drenar`](agencia/src/services/eventos_nuvem.py#L187) |
+| Extra | Outbox: só publica se o tópico tem inscrição | [`_enviar`](agencia/src/services/eventos_nuvem.py#L118) |
+| Extra | Outbox: liga e desliga pela variável `OUTBOX` | [`outbox_ligado`](agencia/src/services/eventos_nuvem.py#L50) |
+| Extra | Outbox visível no `/2pc/transacoes` e no `transacoes.py` | [rota](agencia/src/controllers/protocolo_controller.py#L39), [`transacoes.py`](agencia/transacoes.py#L104) |
 <!-- funcionalidades-s4:fim -->
 
 ---

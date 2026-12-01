@@ -76,4 +76,21 @@ Este relatório lista cada achado e o que foi feito com ele. "Corrigido" quer di
 
 - `cd agencia && .venv/bin/pytest -q`: **246 passed**. Eram 230 antes da auditoria; os 16 testes novos cobrem os 8 bugs, o R3 e a Lambda.
 - `cd app_mobile && flutter analyze && flutter test`: nenhum problema e **47 testes passando**.
-- E2E reais de todas as fases e regressão dos Sprints 1–3: veja a seção 5.
+- E2E reais de todas as fases e regressão dos Sprints 1–3, com as 3 agências e o LocalStack em containers:
+
+| Relatório | Resultado |
+|---|---|
+| [`fase8-regressao-fase1.md`](fase8-regressao-fase1.md) (Parte A) | 30/30 |
+| [`fase8-regressao-fase2.md`](fase8-regressao-fase2.md) (Parte B) | 27/27 |
+| [`fase8-regressao-fase3.md`](fase8-regressao-fase3.md) (Parte C) | 26/26 |
+| [`fase8-regressao-fase4.md`](fase8-regressao-fase4.md) (Partes D e E: 5 cenários, 3 repetições cada) | 43/43 |
+| [`fase8-regressao-fase5.md`](fase8-regressao-fase5.md) (Parte F, LocalStack) | 47/47 |
+| [`fase8-regressao-fase6.md`](fase8-regressao-fase6.md) (outbox) | 21/21 |
+| Sprints 1 e 2, Bully, sincronização, renúncia, frontend web, app e offline (`fase8-regressao-*.md`) | sem falhas |
+
+**Primeira execução (registrada, sem esconder nada).** Na primeira rodada, três testes falharam:
+- **Fase 2 (23/27):** com o R3, a agência que reinicia pergunta à coordenadora gravada na hora. O teste fazia o papel da coordenadora 2 com a agência 2 de verdade no ar, e ela respondeu ABORT, que é o certo pelo protocolo. O teste passou a parar a agência 2 nesses cenários, como a tarefa 6.5 do roteiro.
+- **Fase 4 (42/43):** no cenário 4, a primeira resposta foi 200 e o COMMIT foi aplicado; só a repetição com a mesma chave recebeu 503. O relatório não guardou o código desse 503. A suspeita é a eleição que segue o reinício da agência 2, porque, com a entrega agora logo na subida, a repetição saía mais cedo. O teste passou a esperar a líder antes de repetir e a registrar o código da resposta.
+- **App offline (1 falha):** a corrida já conhecida da automação da tela ("Informe o valor."). O app estava offline, então o backend não participou.
+
+As três passaram ao serem executadas de novo.

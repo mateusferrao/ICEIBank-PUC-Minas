@@ -446,7 +446,8 @@ Cada cenário rodou **3 vezes**. O invariante foi conferido depois de cada repet
   agencia-0-1 | [Vetor [29, 32, 83]] 2PC_ABORT_APLICADO {... 'novoSaldo': 990.0, 'reservado': 0.0}
   agencia-2-1 | [Vetor [29, 32, 85]] 2PC_CONCLUIDA {... 'decisao': 'ABORT'}
   ```
-- **Divergência do roteiro:** a 0 recebeu o ABORT pela **reentrega da coordenadora** logo depois de voltar, e não por `2PC_RESOLVIDA_POR_CONSULTA`. Foi assim nas 3 repetições. O motivo: o participante só consulta depois de 6 s em dúvida, e a reentrega (a cada 3 s) chega antes. O caminho da consulta aparece nos cenários 4b e 5 (ver DECISOES, "Cenários 8.2 e 8.3").
+- **Como a 0 soube do ABORT.** Na 1ª execução (log acima), ela recebeu o ABORT pela **reentrega da coordenadora** logo depois de voltar, e não por `2PC_RESOLVIDA_POR_CONSULTA` como o roteiro prevê. O motivo: o participante só consultava depois de 6 s em dúvida, e a reentrega (a cada 3 s) chegava antes.
+- **Depois da auditoria final (R3)**, uma participação PREPARADO lida do disco ao subir é consultada na hora, como no código de referência do roteiro. Na nova execução ([`fase8-regressao-fase4.md`](docs/sprint4/e2e/fase8-regressao-fase4.md)), a 0 registrou `2PC_RESOLVIDA_POR_CONSULTA` nas 3 repetições.
 - **Invariante:** respeitado nas 3 repetições.
 
 **Cenário 3: `coordenador-antes-de-decidir` na líder 2**
@@ -753,13 +754,13 @@ Os detalhes e os motivos estão em `docs/sprint4/DECISOES.md`. Os principais:
 
 ## Regressão: o que continua funcionando
 
-Rodada no fim da Fase 6, com o código final do backend (`docs/sprint4/e2e/fase6-regressao-*.md`):
-- **Sprints 1 e 2:** login, contas, transferências locais e entre agências (agora pelo 2PC), `mesclar_logs.py`: 34/34.
-- **Bully:** 22/22. **Sincronização offline:** 19/19. **Renúncia da líder:** 33/33.
-- **Sprint 4:** Fases 3, 4 e 5 com 26/26, 43/43 e 46/46.
-- **Frontend web e app Flutter** (Fase 4, `fase4-regressao-*.md`): frontend 17/17, app 32/32, offline 36/36.
-  - A 1ª execução do offline deu 26/36, por uma corrida da automação da tela; reexecutado sem mudança de código, deu 36/36 (DECISOES, dívidas).
-- **Testes do backend:** 230 passam (`pytest`). **Testes do app:** 47 passam (`flutter test`), e o `flutter analyze` não acha nada.
+Rodada no fim da auditoria final (Fase 8), com o código entregue (`docs/sprint4/e2e/fase8-regressao-*.md`; detalhes em [`fase8-auditoria.md`](docs/sprint4/e2e/fase8-auditoria.md)):
+- **Sprint 4:** Partes A a F e o outbox com 30/30, 27/27, 26/26, 43/43, 47/47 e 21/21.
+- **Sprints 1 e 2:** login, contas, transferências locais e entre agências (agora pelo 2PC) e `mesclar_logs.py`.
+- **Sprint 3:** Bully, sincronização offline, renúncia da líder, frontend web, app Flutter e app offline, todos sem falhas.
+- Na primeira rodada, três verificações falharam (Fases 2 e 4, por cenários de teste que o R3 mudou, e a corrida conhecida do teste offline). Elas foram ajustadas e passaram ao rodar de novo. Está registrado no relatório.
+- **Testes do backend:** 246 passam (`pytest`). Eram 230 antes da auditoria; os novos cobrem os 8 bugs, o R3 e a Lambda.
+- **Testes do app:** 47 passam (`flutter test`), e o `flutter analyze` não acha nada.
 
 ## Dívidas conhecidas (não tratadas neste sprint)
 
