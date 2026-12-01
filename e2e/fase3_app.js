@@ -152,15 +152,15 @@ async function abrirConta(page, n) { await tocar(page, `conta-${n}`); await exis
       await tocar(page, 'transf-confirmar');
     };
     await transferir('3', '20');
-    checar('transferência local 0 -> 3 (com confirmação) mostra "mesma agência"', await esperarTexto(page, 'transf-msg', /mesma agência/),
+    checar('transferência local 0 -> 3 (com confirmação) conclui pelo 2PC e mostra o txId', await esperarTexto(page, 'transf-msg', /2PC.*txId/),
       await texto(page, 'transf-msg'));
     checar('saldo da origem atualiza sozinho: 105,00', await esperarTexto(page, 'conta-saldo', /105,00/), await texto(page, 'conta-saldo'));
     await transferir('1', '5');
-    checar('transferência entre agências 0 -> 1 avisa que o crédito vai pelo RabbitMQ',
-      await esperarTexto(page, 'transf-msg', /RabbitMQ/), await texto(page, 'transf-msg'));
+    checar('transferência entre agências 0 -> 1 conclui pelo 2PC (Sprint 4: sem RabbitMQ)',
+      await esperarTexto(page, 'transf-msg', /2PC/), await texto(page, 'transf-msg'));
     await transferir('99', '1');
-    checar('transferência para conta inexistente mostra "Conta de destino não encontrada."',
-      await esperarTexto(page, 'transf-msg', /destino não encontrada/), await texto(page, 'transf-msg'));
+    checar('transferência para conta inexistente: o 2PC aborta e mostra "Conta de destino 99 não encontrada."',
+      await esperarTexto(page, 'transf-msg', /não realizada: Conta de destino 99 não encontrada/), await texto(page, 'transf-msg'));
 
     // ---------------- reenvio depois de ficar sem resposta: aplica uma vez só
     await fetch(`${CONTROLE}/suspender/0`);

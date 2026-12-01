@@ -1,0 +1,17 @@
+# Override SÓ do ambiente de validação da IA (container Linux com proxy TLS).
+# NÃO faz parte do projeto do aluno: no Windows, com acesso direto à internet,
+# o LocalStack ativa a licença sem nada disto. Aqui:
+# - a saída para a internet passa por um proxy (o encaminhador socat em
+#   172.17.0.1:3128, criado por docs/sprint4/ambiente-container.sh);
+# - o proxy usa uma CA própria, que o LocalStack precisa aceitar.
+# Uso: docker compose -f docker-compose.yml -f e2e/validacao/compose.nuvem.yml --profile nuvem up -d
+services:
+  localstack:
+    environment:
+      HTTPS_PROXY: http://172.17.0.1:3128
+      NO_PROXY: localhost,127.0.0.1,localstack,localhost.localstack.cloud,.localhost.localstack.cloud,172.16.0.0/12
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/validacao.crt
+      SSL_CERT_FILE: /etc/ssl/certs/validacao.crt
+      CURL_CA_BUNDLE: /etc/ssl/certs/validacao.crt
+    volumes:
+      - /tmp/iceibank-validacao/bundle.crt:/etc/ssl/certs/validacao.crt:ro

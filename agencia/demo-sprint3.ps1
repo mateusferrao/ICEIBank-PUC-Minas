@@ -1,3 +1,8 @@
+# HISTORICO (Sprint 3): este script NAO funciona com o codigo atual. No Sprint 4
+# o RabbitMQ saiu do sistema (transferencias passam pelo 2PC) e as agencias sobem
+# com Docker. A demonstracao atual e o demo-sprint4.ps1. Para rodar este script como
+# foi entregue, use o codigo do Sprint 3: git checkout a195975
+#
 # Demonstracao guiada do Sprint 3 (Bully, heartbeat, historico, sincronizacao
 # offline e renuncia da lider) e geracao das evidencias de terminal.
 #

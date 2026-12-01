@@ -1,60 +1,85 @@
-# Sobe as 3 agências do ICEIBank + o frontend com um comando (docker compose up).
-# Preparação para o Sprint 4 (Computação em Nuvem / Containers).
+# ICEIBank - Sprint 4 (seção 5.7): as 3 agências em containers, cada uma com o seu
+# volume (estado durável e log de eventos) e reinício automático se cair.
 #
-# - Cada agência roda o mesmo código, com AGENCIA_ID diferente.
-# - A comunicação entre agências agora passa pelo RabbitMQ (CloudAMQP): defina
-#   RABBITMQ_URL no .env da raiz (o compose lê esse arquivo automaticamente).
-# - As portas são mapeadas para o host para o navegador (frontend) alcançar a API.
-# - O JWT_SECRET é o mesmo nas três (login em qualquer uma).
-
-x-agencia-env: &agencia-env
-  JWT_SECRET: iceibank-sprint1-segredo-compartilhado
-  RABBITMQ_URL: ${RABBITMQ_URL:?defina RABBITMQ_URL no arquivo .env da raiz}
-  AGENCIA_0_HOST: agencia-0
-  AGENCIA_1_HOST: agencia-1
-  AGENCIA_2_HOST: agencia-2
+#   docker compose up --build -d          # as 3 agências (+ o frontend web)
+#   docker compose --profile nuvem up -d  # inclui o LocalStack (Parte F)
+#
+# Segredos vêm do arquivo .env da raiz (NÃO versionado; modelo em .env.example):
+# TOKEN_INTERNO e JWT_SECRET (obrigatórios), LOCALSTACK_AUTH_TOKEN e SNS_TOPIC_ARN (Parte F).
+# Sprint 4: o RabbitMQ saiu (as transferências passam pelo 2PC), então não há
+# mais RABBITMQ_URL aqui.
 
 services:
   agencia-0:
     build: ./agencia
-    command: python -m uvicorn src.main:app --host 0.0.0.0 --port 4000
-    environment:
-      <<: *agencia-env
-      AGENCIA_ID: 0
-    ports:
-      - "4000:4000"
-    volumes:
-      - ./agencia/data:/app/data
-
+    environment: &comum
+      AGENCIA_ID: "0"
+      FALHA_2PC: "${FALHA_2PC_0:-}"
+      TOKEN_INTERNO: ${TOKEN_INTERNO:?defina TOKEN_INTERNO no arquivo .env}
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no arquivo .env}
+      PORTA_BASE: "4000"
+      AGENCIAS_HOSTS: agencia-0,agencia-1,agencia-2
+      TZ: America/Sao_Paulo
+      # Nuvem local (Parte F). Com SNS_TOPIC_ARN vazio, a agência não publica eventos.
+      AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
+      # Funcionalidade adicional (outbox): 1 = o evento do comprovante é gravado com
+      # a decisão e reenviado até o SNS aceitar; 0 = melhor esforço, como no roteiro.
+      OUTBOX: ${OUTBOX:-1}
+    ports: ["4000:4000"]
+    volumes: ["dados-0:/dados"]
+    restart: on-failure
   agencia-1:
     build: ./agencia
-    command: python -m uvicorn src.main:app --host 0.0.0.0 --port 4001
     environment:
-      <<: *agencia-env
-      AGENCIA_ID: 1
-    ports:
-      - "4001:4001"
-    volumes:
-      - ./agencia/data:/app/data
-
+      <<: *comum
+      AGENCIA_ID: "1"
+      FALHA_2PC: "${FALHA_2PC_1:-}"
+    ports: ["4001:4001"]
+    volumes: ["dados-1:/dados"]
+    restart: on-failure
   agencia-2:
     build: ./agencia
-    command: python -m uvicorn src.main:app --host 0.0.0.0 --port 4002
     environment:
-      <<: *agencia-env
-      AGENCIA_ID: 2
-    ports:
-      - "4002:4002"
-    volumes:
-      - ./agencia/data:/app/data
+      <<: *comum
+      AGENCIA_ID: "2"
+      FALHA_2PC: "${FALHA_2PC_2:-}"
+    ports: ["4002:4002"]
+    volumes: ["dados-2:/dados"]
+    restart: on-failure
 
+  # Frontend web dos Sprints 1-3 (o navegador chama as agências em localhost:400N).
+  # Fica num profile para o `docker compose up` comum subir só as 3 agências, como
+  # na seção 5.7: docker compose --profile web up -d
   frontend:
+    profiles: ["web"]
     image: nginx:alpine
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
-    ports:
-      - "5500:80"
-    depends_on:
-      - agencia-0
-      - agencia-1
-      - agencia-2
+    ports: ["5500:80"]
+    depends_on: [agencia-0, agencia-1, agencia-2]
+
+  localstack:
+    profiles: ["nuvem"]   # só sobe com: docker compose --profile nuvem up
+    # Versão fixa (validada em 30/11/2026). Desde 2026 a imagem exige o token de
+    # uma conta LocalStack (plano Hobby, gratuito para uso não comercial).
+    image: localstack/localstack:2026.11.1
+    ports: ["4566:4566"]
+    environment:
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+      # O roteiro usa o `awslocal`, que nesta versão imprime um aviso de "legado"
+      # (recomenda o `lstk aws`) a cada comando. A variável é lida pelo próprio
+      # awslocal da imagem e só desliga o aviso; os comandos continuam iguais.
+      DISABLE_DEPRECATION_NOTICE: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock   # o LocalStack cria containers para executar as Lambdas
+      - ./localstack:/scripts:ro
+      - ./serverless/build:/serverless:ro
+
+volumes:
+  dados-0:
+  dados-1:
+  dados-2:

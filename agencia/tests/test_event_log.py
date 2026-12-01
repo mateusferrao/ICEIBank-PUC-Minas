@@ -5,7 +5,7 @@ from src.services.event_log import RegistroEventos
 
 
 def test_registrar_grava_linha_json_com_campos_esperados(tmp_path, monkeypatch):
-    monkeypatch.setattr("src.services.event_log._DIR_DADOS", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     registro = RegistroEventos("agencia-teste")
 
     evento = registro.registrar("DEPOSITO", [0, 5, 0], {"id": 0, "valor": 25})
@@ -24,7 +24,7 @@ def test_registrar_grava_linha_json_com_campos_esperados(tmp_path, monkeypatch):
 
 
 def test_registrar_faz_append(tmp_path, monkeypatch):
-    monkeypatch.setattr("src.services.event_log._DIR_DADOS", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     registro = RegistroEventos("agencia-teste")
     registro.registrar("CRIAR_CONTA", [1, 0, 0], {"id": 0})
     registro.registrar("SAQUE", [2, 0, 0], {"id": 0, "valor": 10})

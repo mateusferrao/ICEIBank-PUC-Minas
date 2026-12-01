@@ -1,0 +1,9 @@
+# SO PARA O AMBIENTE DE VALIDACAO DA IA (container com proxy TLS). Nao faz parte
+# da entrega e nao e usado no Windows. Recebe a tag python:3.11-slim para que o
+# agencia/Dockerfile do aluno seja construido sem nenhuma mudanca.
+FROM iceibank-validacao/python-original:3.11-slim
+COPY bundle.crt /etc/ssl/certs/validacao-bundle.crt
+ENV PIP_CERT=/etc/ssl/certs/validacao-bundle.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/validacao-bundle.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/validacao-bundle.crt \
+    AWS_CA_BUNDLE=/etc/ssl/certs/validacao-bundle.crt

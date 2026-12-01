@@ -1,0 +1,6 @@
+# Scripts executados dentro de containers Linux precisam de fim de linha LF, mesmo
+# com o repositório clonado no Windows (core.autocrlf): com CRLF, o `sh` do
+# container falha ao rodar o localstack/init.sh.
+*.sh text eol=lf
+*.mjs text eol=lf
+Dockerfile text eol=lf

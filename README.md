@@ -1,16 +1,114 @@
 # ICEIBank
 
-> **Estado atual: Sprint 3** (eleição de líder com Bully, heartbeat e failover, app
-> Flutter offline-first e, como funcionalidade adicional, a renúncia da líder).
-> - **Como executar** (agências, app Flutter, demonstração `agencia/demo-sprint3.ps1`),
->   respostas às perguntas, desvios e dívidas: [`RESPOSTAS.md`](RESPOSTAS.md).
-> - App Flutter: [`app_mobile/README.md`](app_mobile/README.md).
-> - Roteiro integral, requisitos rastreáveis, decisões, testes de ponta a ponta e
->   preparação para a defesa: [`docs/sprint3/`](docs/sprint3/).
-> - Evidências e vídeo: [`evidencias/sprint3/`](evidencias/sprint3/) (o `README.md`
->   de lá diz como cada print foi gerado).
+> **Último sprint entregue: Sprint 4.** O que entrou:
+> - 2PC coordenado pela líder do Bully, com reserva de fundos;
+> - estado persistido em disco de forma atômica;
+> - agências em containers Docker com volumes;
+> - rotas internas protegidas por `x-token-interno`;
+> - injeção de falhas e o script `agencia/transacoes.py`;
+> - nuvem local com LocalStack (SNS, SQS, duas Lambdas, S3, DynamoDB, API Gateway);
+> - como funcionalidade adicional, o padrão outbox.
 >
-> O texto abaixo é o enunciado do Sprint 1, mantido como referência.
+> Onde está cada coisa:
+> - **Cada funcionalidade com link direto para o código:** seção
+>   [Sprint 4: funcionalidades e onde estão no código](#sprint-4-funcionalidades-e-onde-estão-no-código), logo abaixo deste quadro.
+> - **Como executar**, respostas às perguntas, desvios e dívidas:
+>   [`RESPOSTAS.md`](RESPOSTAS.md), seção Sprint 4.
+> - **Demonstração de ponta a ponta** (Partes A a F e o outbox, para em cada parte):
+>   `cd agencia; .\demo-sprint4.ps1`. Use `-SemNuvem` sem LocalStack e `-SemFalhas` para
+>   pular a Parte D.
+> - Roteiro integral, requisitos rastreáveis, decisões, testes de ponta a ponta e preparação
+>   para a defesa: [`docs/sprint4/`](docs/sprint4/).
+> - Evidências e vídeo: [`evidencias/sprint4/`](evidencias/sprint4/). O `README.md` de lá diz
+>   como cada print foi gerado. O roteiro de falas está em
+>   [`roteiro-video-sprint4.md`](roteiro-video-sprint4.md).
+>
+> **Para subir:** copie `.env.example` para `.env`, defina `TOKEN_INTERNO` e `JWT_SECRET` e rode
+> `docker compose up --build -d`.
+>
+> **Nuvem local (Parte F, LocalStack)**, a partir da pasta do repositório, no PowerShell:
+> 1. No `.env`, tire o `#` de `LOCALSTACK_AUTH_TOKEN` (com o token da sua conta LocalStack) e de `SNS_TOPIC_ARN`.
+> 2. Empacote as duas Lambdas **antes** de subir (a pasta `serverless/build` não vem no repositório):
+>    `powershell -ExecutionPolicy Bypass -File serverless\empacotar.ps1`
+> 3. `docker compose --profile nuvem up --build -d` e espere
+>    `Invoke-RestMethod http://localhost:4566/_localstack/health` responder. Se o LocalStack não subir,
+>    veja o motivo em `docker compose logs localstack` (token ausente ou errado). Cada agência diz no
+>    log, ao subir, `nuvem: publicando ...` ou `nuvem: desligada`.
+> 4. `docker compose exec localstack sh /scripts/init.sh`. Rode de novo **a cada vez que o LocalStack
+>    subir** (ele não guarda estado) e depois de empacotar de novo. Ele pode rodar várias vezes.
+> 5. Comprovante de uma transferência:
+>    `Invoke-RestMethod http://localhost:4566/_aws/execute-api/iceibank/prod/comprovantes/<txId>`
+>    (o `txId` vem na resposta da transferência; a 1ª execução da Lambda leva alguns segundos).
+> 6. **Funcionalidade adicional (padrão outbox), ligada por padrão.** Se a nuvem estiver fora, a agência
+>    guarda o evento do comprovante e o reenvia sozinha quando ela voltar: o comprovante aparece
+>    depois do `init.sh`, sem repetir a transferência. O `agencia/transacoes.py` mostra o que está
+>    pendente (`[outbox] ...`). Para o modo do roteiro (item 8 da tarefa 10.6: o comprovante se perde),
+>    ponha `OUTBOX=0` no `.env` e rode o `up -d` de novo.
+>
+> Depois de mudar o `.env`, rode o `up -d` de novo: um `restart` não relê o `.env`. Detalhes e
+> desvios do roteiro: [`docs/sprint4/DECISOES.md`](docs/sprint4/DECISOES.md), seção "Parte F".
+>
+> **Sprint 3** (eleição de líder com Bully, heartbeat e failover, app Flutter offline-first e,
+> como funcionalidade adicional, a renúncia da líder): [`docs/sprint3/`](docs/sprint3/),
+> [`evidencias/sprint3/`](evidencias/sprint3/) e [`app_mobile/README.md`](app_mobile/README.md).
+
+## Sprint 4: funcionalidades e onde estão no código
+
+Cada link abre o arquivo na linha da implementação. A coluna "Parte" segue o roteiro do
+Sprint 4 ([`docs/sprint4/ROTEIRO.md`](docs/sprint4/ROTEIRO.md)); "Extra" é a funcionalidade
+adicional, o padrão outbox. Os números de linha são gerados pelo
+[`e2e/tabela_funcionalidades.py`](e2e/tabela_funcionalidades.py), que procura cada trecho no
+código.
+
+<!-- funcionalidades-s4:inicio -->
+| Parte | Funcionalidade | Implementação |
+|---|---|---|
+| A (5) | Estado durável gravado de forma atômica (temporário, fsync, `os.replace`, fsync da pasta) | [`EstadoDuravel.salvar`](agencia/src/services/armazenamento.py#L83) |
+| A (5) | Carga do estado na subida (contas, coordenações, participações, idempotência, outbox) | [`EstadoDuravel.carregar`](agencia/src/services/armazenamento.py#L66) |
+| A (5) | Pasta de dados configurável (`DATA_DIR`, volume `/dados` no container) | [`diretorio_dados`](agencia/src/services/armazenamento.py#L33), [Dockerfile](agencia/Dockerfile#L18) |
+| A (5) | Relógio vetorial restaurado do log e do estado ao subir | [`main.py`](agencia/src/main.py#L154), [`RelogioVetorial.restaurar`](agencia/src/services/vetorial.py#L44) |
+| A (5) | Saldo `reservado` e `disponivel` em cada conta | [`conta_para_resposta`](agencia/src/controllers/contas_controller.py#L36) |
+| A (5) | Saque acima do disponível: 422, dizendo quanto está reservado | [`_aplicar`](agencia/src/controllers/contas_controller.py#L185) |
+| A (5) | Idempotência persistida (sobrevive ao reinício) | [`Idempotencia.concluir`](agencia/src/services/idempotencia.py#L40) |
+| A (5) | Rotas internas exigem `x-token-interno` (comparação em tempo constante) | [`exigir_token_interno`](agencia/src/security.py#L43) |
+| A (5) | A agência não sobe sem `TOKEN_INTERNO` | [`main.py`](agencia/src/main.py#L68) |
+| A (5) | 3 agências em containers, volume nomeado por agência e `restart: on-failure` | [`docker-compose.yml`](docker-compose.yml#L13), [volumes](docker-compose.yml#L82) |
+| A (5) | Eventos do log gravados junto com o estado e escritos na subida se faltarem (extrato) | [`salvar_com_log`](agencia/src/services/armazenamento.py#L117), [`recuperar_log`](agencia/src/services/armazenamento.py#L127) |
+| B (6) | Rotas do participante: `/2pc/preparar`, `/2pc/decidir`, `/2pc/status`, `/2pc/transacoes` | [`protocolo_controller.py`](agencia/src/controllers/protocolo_controller.py#L13) |
+| B (6) | Preparar: confere posse e disponível, reserva e só então vota SIM | [`Participante.preparar`](agencia/src/services/participante.py#L104) |
+| B (6) | Motivos do voto NÃO (saldo, conta inexistente, vínculo a outra coordenadora, conflito de vetor) | [`_motivo_para_nao`](agencia/src/services/participante.py#L172) |
+| B (6) | Decidir idempotente; ABORT desconhecido vira lápide | [`Participante.decidir`](agencia/src/services/participante.py#L199), [lápide](agencia/src/services/participante.py#L220) |
+| B (6) | Resolução de dúvida: pergunta à coordenadora gravada a cada 3 s (na hora, para o que veio do disco) | [`resolver_em_duvida`](agencia/src/services/participante.py#L281), [na subida](agencia/src/services/participante.py#L85) |
+| B/D | Injeção de falhas (`FALHA_2PC`, 4 pontos, marcador por ponto) | [`falhar`](agencia/src/services/falhas.py#L59), [compose](docker-compose.yml#L17) |
+| C (7) | Transferência pública: qualquer agência aceita e encaminha à líder | [`transferir`](agencia/src/controllers/transferencias_controller.py#L228), [`_encaminhar`](agencia/src/controllers/transferencias_controller.py#L99) |
+| C (7) | txId estável a partir da `Idempotency-Key` (uuid5) | [`derivar_tx_id`](agencia/src/services/coordenador.py#L49) |
+| C (7) | Coordenação: PREPARANDO, votos em paralelo (2 s), decisão, entrega | [`Coordenador.coordenar`](agencia/src/services/coordenador.py#L118), [`_pedir_voto`](agencia/src/services/coordenador.py#L274) |
+| C (7) | Decisão durável (e o evento do outbox no mesmo `salvar()`) | [`_decidir`](agencia/src/services/coordenador.py#L240) |
+| C (7) | Reentrega da decisão a cada 3 s até todos confirmarem | [`reentregar_pendentes`](agencia/src/services/coordenador.py#L370) |
+| C (7) | Recuperação na subida: PREPARANDO vira ABORT presumido | [`recuperar`](agencia/src/services/coordenador.py#L382), [chamada no `main.py`](agencia/src/main.py#L76) |
+| C (7) | Aborto presumido só vira resultado depois de entregue (outra líder pode ser a dona) | [`_aborto_presumido_sem_confirmar`](agencia/src/services/coordenador.py#L230), [recusa VINCULADA](agencia/src/services/coordenador.py#L366) |
+| C (7) | Delegação mútua entre duas coordenadoras vira ABORT definitivo | [`_perguntar_status`](agencia/src/controllers/transferencias_controller.py#L145) |
+| C (7) | Resultado incerto (503) e consulta ao `/2pc/status` | [`_esperar_decisao`](agencia/src/controllers/transferencias_controller.py#L177), [`status_de`](agencia/src/services/coordenador.py#L392) |
+| C (7) | Delegação quando um participante já está vinculado a outra coordenadora | [`_delegar`](agencia/src/services/coordenador.py#L208) |
+| C (7) | Sincronização offline (tipo TRANSFERENCIA) também pelo 2PC | [`sincronizar`](agencia/src/controllers/contas_controller.py#L318) |
+| C (7) | Renúncia da líder recusada (409) com votação 2PC aberta | [`ServicoBully.renunciar`](agencia/src/services/bully.py#L515) |
+| E (9) | Observabilidade: estado das transações 2PC das 3 agências | [`transacoes.py`](agencia/transacoes.py#L53) |
+| F (10) | Publicação da decisão no SNS (boto3 em thread, timeouts de 2 s) | [`_publicar`](agencia/src/services/eventos_nuvem.py#L139), [`_cliente_sns`](agencia/src/services/eventos_nuvem.py#L76) |
+| F (10) | LocalStack no compose (profile `nuvem`) | [`docker-compose.yml`](docker-compose.yml#L65) |
+| F (10) | Recursos: SNS, SQS, S3, DynamoDB, IAM, Lambdas e API Gateway (idempotente) | [`init.sh`](localstack/init.sh#L31), [API Gateway](localstack/init.sh#L108) |
+| F (10) | Lambda `gerar-comprovante` (Node): S3 + DynamoDB condicional | [`handler`](serverless/gerar-comprovante/index.mjs#L40), [escrita condicional](serverless/gerar-comprovante/index.mjs#L56) |
+| F (10) | Lambda `consultar-comprovante` (Python): 200, 404, 400 | [`handler`](serverless/consultar-comprovante/lambda_function.py#L64) |
+| F (10) | Empacotamento das duas Lambdas | [`empacotar.ps1`](serverless/empacotar.ps1#L16) |
+| Extra | Outbox: entrada gravada junto com a decisão | [`_decidir`](agencia/src/services/coordenador.py#L251) |
+| Extra | Outbox: publicador que reenvia até o SNS aceitar | [`_laco_outbox`](agencia/src/services/eventos_nuvem.py#L201), [`drenar`](agencia/src/services/eventos_nuvem.py#L187) |
+| Extra | Outbox: só publica se o tópico tem inscrição | [`_enviar`](agencia/src/services/eventos_nuvem.py#L118) |
+| Extra | Outbox: liga e desliga pela variável `OUTBOX` | [`outbox_ligado`](agencia/src/services/eventos_nuvem.py#L50) |
+| Extra | Outbox visível no `/2pc/transacoes` e no `transacoes.py` | [rota](agencia/src/controllers/protocolo_controller.py#L39), [`transacoes.py`](agencia/transacoes.py#L104) |
+<!-- funcionalidades-s4:fim -->
+
+---
+
+O texto abaixo é o enunciado do Sprint 1, mantido como referência.
 
 1. Visão geral do projeto: ICEIBank
 Este é o primeiro de 4 sprints de um único projeto que evolui ao longo do semestre - cada sprint parte do código do anterior, não recomeça do zero. A aplicação é o ICEIBank, um banco simplificado dividido em agências: cada agência é uma partição independente de contas, e o sistema evolui conforme a ementa avança:

@@ -36,6 +36,17 @@ class ApiErro implements Exception {
 
   bool get conflito => status == 409 && corpo?['codigo'] == 'CONFLITO_VETOR';
 
+  /// Sprint 4: a transferência pode ter acontecido (ou ainda estar em votação).
+  /// Só é resultado CERTO quando a agência responde 2xx, 400, 403, 404 ou 422; em
+  /// qualquer outro caso (409, 5xx, 401, sem resposta) a próxima tentativa usa a
+  /// MESMA Idempotency-Key, que é segura e devolve o resultado real. Um 503 "sem
+  /// líder" logo depois de um resultado incerto não prova que nada aconteceu.
+  bool get resultadoIncerto {
+    final s = status;
+    if (s == null) return true;
+    return !(s == 400 || s == 403 || s == 404 || s == 422);
+  }
+
   @override
   String toString() => mensagem;
 }
@@ -169,9 +180,15 @@ class Api {
   Future<Map<String, dynamic>> sacar(int conta, double valor, {String? chave}) =>
       _req(Ambiente.agenciaDe(conta), 'POST', '/contas/$conta/sacar', corpo: {'valor': valor}, chave: chave);
 
+  /// Sprint 4: a transferência é um 2PC coordenado pela líder e pode demorar mais
+  /// (votos com prazo de 2 s e o encaminhamento até a líder, de até 15 s). Por isso
+  /// o prazo daqui é maior que o das outras operações.
+  static const prazoTransferencia = Duration(seconds: 20);
+
   Future<Map<String, dynamic>> transferir(int origem, int destino, double valor, {String? chave}) =>
       _req(Ambiente.agenciaDe(origem), 'POST', '/transferencias',
-          corpo: {'idOrigem': origem, 'idDestino': destino, 'valor': valor}, chave: chave);
+          corpo: {'idOrigem': origem, 'idDestino': destino, 'valor': valor}, chave: chave,
+          limite: prazoTransferencia);
 
   Future<Map<String, dynamic>> sincronizar(int conta, String tipo, double valor, List<int> vetorConhecido,
           {String? chave}) =>

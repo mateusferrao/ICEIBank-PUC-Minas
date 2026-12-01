@@ -59,14 +59,16 @@ def test_pares_concorrentes_so_entre_agencias_diferentes():
     assert all(a["agencia"] != b["agencia"] for a, b in pares)
 
 
-def test_par_debito_credito_e_causal_e_nao_concorrente():
-    debito = _evento("agencia-0", "TRANSFERENCIA_DEBITO", [1, 0, 0], messageId="m1")
-    credito = _evento("agencia-1", "TRANSFERENCIA_CREDITO_REMOTO", [2, 1, 0], messageId="m1")
+def test_par_decisao_aplicacao_do_2pc_e_causal_e_nao_concorrente():
+    decisao = _evento("agencia-2", "2PC_DECISAO_COMMIT", [0, 0, 3], txId="t1")
+    aplicacao = _evento("agencia-1", "2PC_COMMIT_APLICADO", [0, 2, 4], txId="t1")
 
-    assert pares_concorrentes([debito, credito]) == []
-    assert pares_causais([debito, credito]) == [(debito, credito)]
+    assert pares_concorrentes([decisao, aplicacao]) == []
+    assert pares_causais([decisao, aplicacao]) == [(decisao, aplicacao)]
 
 
-def test_credito_sem_debito_correspondente_nao_gera_par_causal():
-    credito = _evento("agencia-1", "TRANSFERENCIA_CREDITO_REMOTO", [2, 1, 0], messageId="solto")
-    assert pares_causais([credito]) == []
+def test_aplicacao_sem_decisao_ou_na_mesma_agencia_nao_gera_par():
+    solta = _evento("agencia-1", "2PC_COMMIT_APLICADO", [2, 1, 0], txId="solto")
+    decisao = _evento("agencia-2", "2PC_DECISAO_COMMIT", [0, 0, 3], txId="t2")
+    mesma = _evento("agencia-2", "2PC_COMMIT_APLICADO", [0, 0, 4], txId="t2")
+    assert pares_causais([solta, decisao, mesma]) == []

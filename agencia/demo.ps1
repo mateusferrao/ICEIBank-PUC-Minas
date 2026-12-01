@@ -57,4 +57,4 @@ Write-Host "Saldo da conta 0 (deve continuar o mesmo do passo 7):"
 Invoke-RestMethod -Uri "$AG0/contas/0" -Method Get -Headers $HANA
 
 Write-Host "`n== RESILIENCIA (Sprint 2) ==" -ForegroundColor Yellow
-Write-Host "Para o cenario de agencia fora do ar com RabbitMQ (mensagem retida, reinicio, DLQ), use .\demo-sprint2.ps1" -ForegroundColor Yellow
+Write-Host "O cenario com RabbitMQ (DLQ) e do Sprint 2 e nao existe mais: a partir do Sprint 4, veja .\demo-sprint4.ps1 (2PC e falhas)" -ForegroundColor Yellow

@@ -1,15 +1,19 @@
-"""Fixtures de teste: cria apps de agência isolados (event log em diretório
+"""Fixtures de teste: cria apps de agência isolados (estado e log num diretório
 temporário) e já autenticados via JWT.
 
 A partir da Parte F todas as rotas de conta exigem token. Por isso os clientes
 de teste fazem login e passam a enviar o cabeçalho Authorization automaticamente.
 Passe usuario=None para obter um cliente SEM autenticação (testes de 401).
+
+Sprint 4: a transferência é um 2PC por HTTP entre as agências. Os apps dos
+testes falam entre si pelo `Roteador` (tests/rede2pc.py), sem rede de verdade.
+Sem Bully (bully=False), a agência que recebe o pedido coordena.
 """
 import pytest
 from fastapi.testclient import TestClient
 
-import src.services.event_log as event_log
 from src.main import criar_app
+from tests.rede2pc import Roteador, host, opcoes_2pc
 
 
 def autenticar(client: TestClient, usuario: str, senha: str) -> TestClient:
@@ -20,14 +24,20 @@ def autenticar(client: TestClient, usuario: str, senha: str) -> TestClient:
 
 
 @pytest.fixture
-def app_agencia(tmp_path, monkeypatch):
+def roteador():
+    return Roteador()
+
+
+@pytest.fixture
+def app_agencia(tmp_path, monkeypatch, roteador):
     """Fábrica: app_agencia(id, usuario, senha) -> TestClient (autenticado)."""
-    monkeypatch.setattr(event_log, "_DIR_DADOS", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))  # estado e log por teste
+    monkeypatch.delenv("FALHA_2PC", raising=False)
 
     def _criar(id_agencia: int = 0, usuario: str | None = "ana", senha: str = "senha-ana") -> TestClient:
-        from tests.fakes import FakeBroker, FakeBus
-
-        client = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(FakeBus()), bully=False))
+        app = criar_app(id_agencia=id_agencia, bully=False, opcoes_2pc=opcoes_2pc(roteador))
+        roteador.apps[host(id_agencia)] = app
+        client = TestClient(app)
         if usuario is not None:
             autenticar(client, usuario, senha)
         return client
@@ -42,36 +52,25 @@ def cliente(app_agencia):
 
 
 class Rede:
-    """Três agências ligadas pelo mesmo FakeBus. `subir` roda o lifespan (como o
-    uvicorn faria) e `derrubar` encerra, deixando as mensagens retidas na fila."""
+    """Três agências que conversam pelo mesmo Roteador. `subir(i)` cria a agência
+    i (a mesma pasta de dados: subir de novo é um reinício) e `derrubar` a deixa
+    fora do ar para as outras."""
 
-    def __init__(self) -> None:
-        from tests.fakes import FakeBus
+    def __init__(self, roteador: Roteador) -> None:
+        self.rot = roteador
 
-        self.bus = FakeBus()
-        self._abertos: list[TestClient] = []
+    def subir(self, id_agencia: int, usuario: str = "ana", senha: str = "senha-ana", **extra) -> TestClient:
+        app = criar_app(id_agencia=id_agencia, bully=False, opcoes_2pc=opcoes_2pc(self.rot, **extra))
+        self.rot.apps[host(id_agencia)] = app
+        self.rot.fora.discard(host(id_agencia))
+        return autenticar(TestClient(app), usuario, senha)
 
-    def subir(self, id_agencia: int, usuario: str = "ana", senha: str = "senha-ana") -> TestClient:
-        from tests.fakes import FakeBroker
-
-        client = TestClient(criar_app(id_agencia=id_agencia, criar_broker=lambda: FakeBroker(self.bus), bully=False))
-        client.__enter__()
-        self._abertos.append(client)
-        autenticar(client, usuario, senha)
-        return client
-
-    def derrubar(self, client: TestClient) -> None:
-        self._abertos.remove(client)
-        client.__exit__(None, None, None)
-
-    def fechar_tudo(self) -> None:
-        while self._abertos:
-            self.derrubar(self._abertos[-1])
+    def derrubar(self, id_agencia: int) -> None:
+        self.rot.fora.add(host(id_agencia))
 
 
 @pytest.fixture
-def rede(tmp_path, monkeypatch):
-    monkeypatch.setattr(event_log, "_DIR_DADOS", str(tmp_path))
-    r = Rede()
-    yield r
-    r.fechar_tudo()
+def rede(tmp_path, monkeypatch, roteador):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("FALHA_2PC", raising=False)
+    return Rede(roteador)

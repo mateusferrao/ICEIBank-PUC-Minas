@@ -124,13 +124,17 @@ async function esperarTexto(page, id, padrao, timeout = 8000) {
     await page.fill('#transf-destino', '9');
     await page.fill('#transf-valor', '15');
     await enviar(page, 'form-transferencia');
-    checar('transferência local 6->9 mostra "mesma agência"',
-      await esperarTexto(page, 'msg-transferencia', /mesma agência/), await texto(page, 'msg-transferencia'));
+    checar('transferência local 6->9 conclui pelo 2PC e mostra o txId',
+      await esperarTexto(page, 'msg-transferencia', /2PC.*txId/), await texto(page, 'msg-transferencia'));
     await page.fill('#transf-destino', '1');
     await page.fill('#transf-valor', '5');
     await enviar(page, 'form-transferencia');
-    checar('transferência entre agências 6->1 mostra "entrega assíncrona"',
-      await esperarTexto(page, 'msg-transferencia', /assíncrona/), await texto(page, 'msg-transferencia'));
+    checar('transferência entre agências 6->1 conclui pelo 2PC (Sprint 4)',
+      await esperarTexto(page, 'msg-transferencia', /2PC/), await texto(page, 'msg-transferencia'));
+    await page.fill('#transf-valor', '99999');
+    await enviar(page, 'form-transferencia');
+    checar('transferência acima do saldo: 422 ABORT mostra o motivo',
+      await esperarTexto(page, 'msg-transferencia', /não realizada: Saldo insuficiente/), await texto(page, 'msg-transferencia'));
     if (pastaPrints) await page.screenshot({ path: `${pastaPrints}/frontend-transferencia.png` });
 
     // --- extrato com vetor

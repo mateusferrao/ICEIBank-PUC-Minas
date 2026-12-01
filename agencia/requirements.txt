@@ -3,8 +3,9 @@ uvicorn[standard]==0.34.0
 httpx==0.28.1
 PyJWT==2.10.1
 pwdlib[argon2]==0.2.1
-# Mensageria (Sprint 2)
-aio-pika==10.1.0
+# Nuvem local (Sprint 4, Parte F): publica a decisão no SNS do LocalStack.
+# Mesma versão do boto3 que vem no runtime python3.12 da Lambda.
+boto3==1.43.127
 python-dotenv==1.2.4
 # Testes
 pytest==8.3.4

@@ -1,4 +1,7 @@
-"""Mostra as filas do ICEIBank no RabbitMQ (CloudAMQP) e quantas mensagens cada uma tem.
+"""HISTÓRICO (Sprint 2): o RabbitMQ saiu do sistema no Sprint 4 (as transferências
+passam pelo 2PC). Este script só serve para o código do Sprint 2.
+
+Mostra as filas do ICEIBank no RabbitMQ (CloudAMQP) e quantas mensagens cada uma tem.
 
 Útil para as evidências do Sprint 2: dá para ver a mensagem retida na fila da agência
 fora do ar e as mensagens guardadas nas dead-letter queues, sem abrir o painel web.

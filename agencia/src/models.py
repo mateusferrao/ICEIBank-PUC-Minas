@@ -40,7 +40,9 @@ def _positivo_em_centavos(valor: float) -> float:
 
 class CriarContaIn(BaseModel):
     id: int = Field(..., ge=0, description="Identificador da conta (define a agência por id % 3)")
-    nomeAluno: str | None = None
+    # Sprint 4: com tamanho máximo, porque o nome vai para o estado gravado em
+    # disco a cada mudança (um nome gigante deixaria toda gravação lenta).
+    nomeAluno: str | None = Field(None, max_length=100)
     saldoInicial: float = Field(0, ge=0, le=_VALOR_MAXIMO, allow_inf_nan=False, description="Saldo inicial em reais")
 
 
@@ -67,8 +69,7 @@ class LoginIn(BaseModel):
 # Bully (Sprint 3): mensagens entre agências
 # ---------------------------------------------------------------------------
 # Um vetor do relógio vetorial: exatamente uma posição por agência, inteiros >= 0.
-# StrictInt recusa "1", 1.0 e true. É a mesma validação que o consumidor de
-# créditos faz na mensagem do RabbitMQ.
+# StrictInt recusa "1", 1.0 e true.
 ContadorVetor = Annotated[StrictInt, Field(ge=0, le=10**12)]
 Vetor = Annotated[list[ContadorVetor], Field(min_length=NUMERO_AGENCIAS, max_length=NUMERO_AGENCIAS)]
 IdAgencia = Annotated[StrictInt, Field(ge=0, lt=NUMERO_AGENCIAS)]
@@ -102,3 +103,37 @@ class SincronizarIn(BaseModel):
     idDestino: int | None = Field(None, ge=0)
 
     _centavos = field_validator("valor")(_positivo_em_centavos)
+
+
+# ---------------------------------------------------------------------------
+# 2PC (Sprint 4): mensagens internas entre agências
+# ---------------------------------------------------------------------------
+# txId: um UUID nas transações reais; letras, números, "-" e "_" para aceitar
+# também os testes manuais do roteiro ("teste-1").
+TxId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
+
+
+class OperacaoIn(BaseModel):
+    tipo: Literal["DEBITO", "CREDITO"]
+    idConta: Annotated[StrictInt, Field(ge=0)]
+    valor: float = Field(..., gt=0, le=_VALOR_MAXIMO, allow_inf_nan=False)
+
+    _centavos = field_validator("valor")(_positivo_em_centavos)
+
+
+class PrepararIn(BaseModel):
+    txId: TxId
+    operacao: OperacaoIn
+    coordenador: IdAgencia
+    vetorEnvio: Vetor | None = None
+    # Opcionais, mandados pela coordenadora no débito: o dono que pediu a
+    # transferência (posse) e o vetor que o app conhecia (sincronização offline).
+    usuario: Annotated[str, Field(max_length=50)] | None = None
+    vetorEsperado: Vetor | None = None
+
+
+class DecidirIn(BaseModel):
+    txId: TxId
+    decisao: Literal["COMMIT", "ABORT"]
+    coordenador: IdAgencia | None = None
+    vetorEnvio: Vetor | None = None

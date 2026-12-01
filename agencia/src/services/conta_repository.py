@@ -1,19 +1,19 @@
-"""Repositório de contas em memória.
+"""Repositório de contas.
 
-O roteiro pede contas em memória nesta sprint, sem banco de dados. Se o processo
-reiniciar, as contas somem, e isso é esperado. Mesmo assim deixei um repositório
-bem simples no meio: os controllers não sabem como as contas são guardadas, então
-se na Sprint 4 eu trocar por um banco de verdade não preciso reescrever as regras
-de negócio.
+Sprint 4: as contas deixam de viver só na memória. O repositório agora é uma
+visão sobre `estado.contas` (o dicionário do EstadoDuravel, gravado em disco).
+Os controllers continuam sem saber como as contas são guardadas, que era a ideia
+desde o Sprint 1. Quem muda uma conta chama `estado.salvar()` depois.
 
-Uma conta é um dict: {"id", "nomeAluno", "dono", "saldo_centavos"}. O campo "dono"
-só começa a ser preenchido na Parte F (autenticação).
+Uma conta é um dict: {"id", "nomeAluno", "dono", "saldo_centavos",
+"reservado_centavos", "vetor"}. `reservado_centavos` (Sprint 4) é o dinheiro
+travado por transferências 2PC que ainda não terminaram.
 """
 
 
 class ContaRepository:
-    def __init__(self) -> None:
-        self._contas: dict[int, dict] = {}
+    def __init__(self, contas: dict[int, dict] | None = None) -> None:
+        self._contas: dict[int, dict] = contas if contas is not None else {}
 
     def existe(self, id_conta: int) -> bool:
         return id_conta in self._contas
@@ -30,3 +30,9 @@ class ContaRepository:
 
     def quantidade(self) -> int:
         return len(self._contas)
+
+
+def saldo_disponivel_centavos(conta: dict) -> int:
+    """Saldo que pode ser gasto agora (seção 5.3): o saldo menos o que está
+    reservado por transações distribuídas que ainda não terminaram."""
+    return conta["saldo_centavos"] - conta.get("reservado_centavos", 0)

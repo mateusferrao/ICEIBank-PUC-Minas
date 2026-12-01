@@ -11,18 +11,14 @@ rodarem rápido. A lógica é a mesma que roda com 1 s / 3 s.
 """
 import asyncio
 from contextlib import AsyncExitStack
-from datetime import datetime, timedelta, timezone
 
 import httpx
-import jwt
 import pytest
 from fastapi import FastAPI
 
-import src.services.event_log as event_log
 from src import config
 from src.main import criar_app
 from src.services import auth_service
-from tests.fakes import FakeBroker, FakeBus
 
 TEMPOS = {"timeout": 0.2, "intervalo_heartbeat": 0.1, "atraso_inicial": 0.02}
 
@@ -37,6 +33,7 @@ class RoteadorAsgi(httpx.AsyncBaseTransport):
         self.apps: dict[str, FastAPI] = {}
         self.fora: set[str] = set()
         self.atraso: dict[str, float] = {}
+        self.atraso_resposta: dict[str, float] = {}
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         host = f"{request.url.host}:{request.url.port}"
@@ -44,19 +41,32 @@ class RoteadorAsgi(httpx.AsyncBaseTransport):
             raise httpx.ConnectError("agência fora do ar", request=request)
         if host in self.atraso:
             await asyncio.sleep(self.atraso[host])
-        return await httpx.ASGITransport(app=self.apps[host]).handle_async_request(request)
+        # Como na rede de verdade: se quem chamou desiste (timeout), a agência que
+        # recebeu continua trabalhando (shield). `atraso_resposta` atrasa só a
+        # volta da resposta.
+        tarefa = asyncio.ensure_future(httpx.ASGITransport(app=self.apps[host]).handle_async_request(request))
+        resposta = await asyncio.shield(tarefa)
+        if host in self.atraso_resposta:
+            await asyncio.sleep(self.atraso_resposta[host])
+        return resposta
 
 
 class RedeBully:
     def __init__(self) -> None:
         self.rot = RoteadorAsgi()
-        self.bus = FakeBus()
         self.pilhas: dict[int, AsyncExitStack] = {}
         self.apps: dict[int, FastAPI] = {}
 
-    async def subir(self, i: int, **tempos) -> FastAPI:
+    async def subir(self, i: int, opcoes_2pc: dict | None = None, **tempos) -> FastAPI:
         opcoes = {**TEMPOS, **tempos, "criar_cliente": lambda: httpx.AsyncClient(transport=self.rot)}
-        app = criar_app(i, criar_broker=lambda: FakeBroker(self.bus), bully=opcoes)
+        cliente = lambda: httpx.AsyncClient(transport=self.rot)  # noqa: E731
+        o2 = opcoes_2pc or {}
+        app = criar_app(i, bully=opcoes, opcoes_2pc={
+            "coordenador": {"criar_cliente": cliente, "timeout": 0.5, "intervalo_reentrega": 0.2,
+                            **o2.get("coordenador", {})},
+            "participante": {"criar_cliente": cliente, "intervalo": 0.2, "idade_minima": 0.6,
+                             **o2.get("participante", {})},
+            **{k: v for k, v in o2.items() if k not in ("coordenador", "participante")}})
         pilha = AsyncExitStack()
         await pilha.enter_async_context(app.router.lifespan_context(app))
         self.rot.apps[_host(i)] = app
@@ -120,11 +130,14 @@ def rodar(cenario):
 
 @pytest.fixture(autouse=True)
 def _log_temporario(tmp_path, monkeypatch):
-    monkeypatch.setattr(event_log, "_DIR_DADOS", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
 
 
-def svc(id_agencia: int) -> dict:
-    return {"Authorization": f"Bearer {auth_service.emitir_token_servico(id_agencia)}"}
+def svc(id_agencia: int | None = None) -> dict:
+    """Cabeçalho das rotas internas (Sprint 4: x-token-interno no lugar do JWT de
+    serviço do Sprint 3). O segredo é o mesmo para todas as agências, então o
+    parâmetro só documenta quem estaria chamando."""
+    return {"x-token-interno": config.token_interno()}
 
 
 # --------------------------------------------------------------- Parte A
@@ -314,30 +327,31 @@ def test_rede_lenta_acima_do_timeout_parece_queda():
 
 
 # ----------------------------------------------------- segurança das rotas
-def test_rotas_do_bully_exigem_token_de_servico_da_agencia_certa():
+def test_rotas_do_bully_exigem_token_interno():
+    """Sprint 4 (seção 5.5): sem o x-token-interno, ou com um valor errado, as
+    rotas internas do Bully respondem 401. Um JWT (de usuário) não serve."""
     async def cenario(rede):
         await rede.subir(2)
         corpo = {"origemId": 1, "vetorEnvio": [0, 1, 0], "epoca": 0}
         usuario = {"Authorization": f"Bearer {auth_service.emitir_token_usuario('ana')}"}
-        agora = datetime.now(timezone.utc)
-        vencido = jwt.encode({"sub": "agencia-1", "tipo": "svc", "iat": agora - timedelta(minutes=5),
-                              "exp": agora - timedelta(minutes=2)}, config.JWT_SECRET, algorithm="HS256")
         async with rede.cliente(2) as c:
             assert (await c.post("/bully/eleicao", json=corpo)).status_code == 401
             assert (await c.post("/bully/eleicao", json=corpo, headers=usuario)).status_code == 401
             assert (await c.post("/bully/eleicao", json=corpo,
-                                 headers={"Authorization": f"Bearer {vencido}"})).status_code == 401
-            assert (await c.post("/bully/eleicao", json=corpo, headers=svc(0))).status_code == 403
+                                 headers={"x-token-interno": "errado"})).status_code == 401
+            assert (await c.post("/bully/eleicao", json=corpo,
+                                 headers={"x-token-interno": ""})).status_code == 401
+            assert (await c.post("/bully/coordenador", json={"liderId": 1, "vetorEnvio": [0, 1, 0]})).status_code == 401
             assert (await c.post("/bully/eleicao", json={**corpo, "origemId": 2},
-                                 headers=svc(2))).status_code == 400
+                                 headers=svc())).status_code == 400
             for vetor in ([0, 1], [0, "1", 0], [0, -1, 0], [0, 1.0, 0]):
-                r = await c.post("/bully/eleicao", json={**corpo, "vetorEnvio": vetor}, headers=svc(1))
+                r = await c.post("/bully/eleicao", json={**corpo, "vetorEnvio": vetor}, headers=svc())
                 assert r.status_code == 422, vetor
-            assert (await c.post("/bully/coordenador", json={"liderId": 1, "vetorEnvio": [0, 1, 0]},
-                                 headers=svc(0))).status_code == 403
-            assert (await c.post("/bully/eleicao", json=corpo, headers=svc(1))).status_code == 200
-            # Token de serviço não serve nas rotas de usuário.
-            assert (await c.post("/contas", json={"id": 2}, headers=svc(1))).status_code == 401
+            assert (await c.post("/bully/eleicao", json=corpo, headers=svc())).status_code == 200
+            # O token interno não serve nas rotas de usuário.
+            assert (await c.post("/contas", json={"id": 2}, headers=svc())).status_code == 401
+            # GET /bully/lider continua público.
+            assert (await c.get("/bully/lider")).status_code == 200
     rodar(cenario)
 
 
@@ -359,11 +373,8 @@ def test_token_recusado_por_segredo_diferente_fica_no_log():
         await rede.subir(2)
         await aguardar(lambda: rede.bully(2).lider == 2)
         await asyncio.sleep(0.3)  # o anúncio da 2 termina antes de a 0 subir
-        def token_errado(i):  # a 0 sobe com outro JWT_SECRET
-            return jwt.encode({"sub": f"agencia-{i}", "tipo": "svc", "iat": datetime.now(timezone.utc),
-                               "exp": datetime.now(timezone.utc) + timedelta(seconds=60)},
-                              "outro-segredo", algorithm="HS256")
-        await rede.subir(0, emitir_token=token_errado)
+        # a 0 sobe com outro TOKEN_INTERNO
+        await rede.subir(0, token_interno=lambda: "outro-segredo")
         await aguardar(lambda: rede.eventos(0, "BULLY_TOKEN_RECUSADO"), descricao="recusa registrada")
         assert rede.bully(0).lider != 0  # não vira uma segunda líder
     rodar(cenario)
@@ -371,7 +382,7 @@ def test_token_recusado_por_segredo_diferente_fica_no_log():
 
 def test_bully_desligado_responde_503():
     from fastapi.testclient import TestClient
-    app = criar_app(0, criar_broker=lambda: FakeBroker(FakeBus()), bully=False)
+    app = criar_app(0, bully=False)
     assert TestClient(app).get("/bully/lider").status_code == 503
 
 
@@ -459,11 +470,7 @@ def test_token_recusado_faz_backoff_e_nao_entra_em_laco():
         await aguardar(lambda: estavel(rede, {2: 2}))
         await asyncio.sleep(0.3)
 
-        def token_errado(i):
-            return jwt.encode({"sub": f"agencia-{i}", "tipo": "svc", "iat": datetime.now(timezone.utc),
-                               "exp": datetime.now(timezone.utc) + timedelta(seconds=60)},
-                              "outro-segredo", algorithm="HS256")
-        await rede.subir(0, emitir_token=token_errado)
+        await rede.subir(0, token_interno=lambda: "outro-segredo")
         await asyncio.sleep(1.5)  # 15 heartbeats
         assert len(rede.eventos(0, "ELEICAO_INICIADA")) <= 4
     rodar(cenario)

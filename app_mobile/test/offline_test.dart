@@ -59,7 +59,7 @@ class AgenciaFalsa {
     }
     final valor = (corpo['valor'] as num).toDouble();
     final saldo = contas[id]!['saldo'] as double;
-    if (tipo == 'SAQUE' && valor > saldo) return _json(400, {'detail': 'Saldo insuficiente.'});
+    if (tipo == 'SAQUE' && valor > saldo) return _json(422, {'detail': 'Saldo insuficiente.'}); // Sprint 4: era 400
     contas[id]!['saldo'] = tipo == 'DEPOSITO' ? saldo + valor : saldo - valor;
     contas[id]!['vetor'] = [++relogio, 0, 0];
     final resp = _resp(id);

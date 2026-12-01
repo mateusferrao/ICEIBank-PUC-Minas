@@ -92,7 +92,7 @@ def test_conflito_nao_altera_o_vetor_da_conta(cliente):
 # ------------------------------------------------------------------ erros
 def test_erros_do_sincronizar(cliente, app_agencia):
     v = _criar(cliente, saldo=10)["vetorAtual"]
-    assert _sync(cliente, 0, "SAQUE", 50, v).status_code == 400
+    assert _sync(cliente, 0, "SAQUE", 50, v).status_code == 422  # S4-D8 (era 400)
     assert _sync(cliente, 0, "PIX", 5, v).status_code == 422
     assert _sync(cliente, 99, "DEPOSITO", 5, v).status_code == 404
     assert _sync(cliente, 0, "DEPOSITO", 5, [1, 2]).status_code == 422
@@ -169,7 +169,7 @@ def test_chave_de_outro_usuario_ou_conta_nao_colide(cliente):
 
 def test_resposta_de_erro_nao_fica_guardada_na_chave(cliente):
     v = _criar(cliente, saldo=10)["vetorAtual"]
-    assert _sync(cliente, 0, "SAQUE", 50, v, "s").status_code == 400
+    assert _sync(cliente, 0, "SAQUE", 50, v, "s").status_code == 422  # S4-D8 (era 400)
     cliente.post("/contas/0/depositar", json={"valor": 100})
     novo = cliente.get("/contas/0").json()["vetorAtual"]
     assert _sync(cliente, 0, "SAQUE", 50, novo, "s").status_code == 200
@@ -196,7 +196,7 @@ def test_sync_transferencia_local_e_entre_agencias(rede):
     assert a1.post("/contas", json={"id": 1, "saldoInicial": 0}).status_code == 201
     v = a0.get("/contas/0").json()["vetorAtual"]
     r = _sync(a0, 0, "TRANSFERENCIA", 30, v, "t1", idDestino=3)
-    assert r.status_code == 200 and r.json()["saldo"] == 70 and "mesma agência" in r.json()["mensagem"]
+    assert r.status_code == 200 and r.json()["saldo"] == 70 and "2PC" in r.json()["mensagem"]
     assert a0.get("/contas/3").json()["saldo"] == 30
     r = _sync(a0, 0, "TRANSFERENCIA", 20, r.json()["vetorAtual"], "t2", idDestino=1)
     assert r.status_code == 200 and r.json()["saldo"] == 50
@@ -265,14 +265,17 @@ def test_transferencia_devolve_conta_de_origem_com_vetor_novo(rede):
     assert comparar(v, a0.get("/contas/3").json()["vetorAtual"]) == "ANTES"
 
 
-def test_estorno_por_broker_fora_devolve_o_vetor_de_antes(rede):
+def test_destino_fora_do_ar_aborta_e_devolve_o_vetor_de_antes(rede):
+    """Sprint 4: com a agência de destino fora, o voto dela não chega (conta como
+    NAO), a transferência é abortada e a reserva é liberada. Para o app, a conta
+    não mudou: o mesmo vetor continua valendo."""
     a0 = rede.subir(0)
     v = a0.post("/contas", json={"id": 0, "saldoInicial": 100}).json()["vetorAtual"]
-    rede.bus.publicacao_indisponivel = True
     r = a0.post("/transferencias", json={"idOrigem": 0, "idDestino": 1, "valor": 10})
-    assert r.status_code == 503
+    assert r.status_code == 422 and r.json()["resultado"] == "ABORT"
+    assert "não respondeu" in r.json()["detail"]
     conta = a0.get("/contas/0").json()
-    assert conta["saldo"] == 100 and conta["vetorAtual"] == v
+    assert (conta["saldo"], conta["reservado"]) == (100, 0) and conta["vetorAtual"] == v
     assert _sync(a0, 0, "DEPOSITO", 1, v).status_code == 200  # nada mudou para o app
 
 

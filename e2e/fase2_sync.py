@@ -129,7 +129,7 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
     v = conta(0, 0, h)["vetorAtual"]
     r = sync(0, 0, h, "TRANSFERENCIA", 30, v, "tr-1", idDestino=1)
     esperar(lambda: conta(1, 1, hb)["saldo"] == 31, timeout=10, descricao="crédito remoto")
-    rel.checar("D25: transferência sincronizada da conta 0 (agência 0) para a 1 (agência 1, via RabbitMQ)",
+    rel.checar("D25: transferência sincronizada da conta 0 (agência 0) para a 1 (agência 1, pelo 2PC)",
                r.status_code == 200 and r.json()["saldo"] == 90, r.json().get("mensagem", ""))
     r = sync(0, 0, h, "TRANSFERENCIA", 30, v, "tr-1", idDestino=1)
     time.sleep(1)
@@ -154,10 +154,10 @@ def roteiro(rel: Relatorio, c: Cluster) -> None:
                                      content=b'{"tipo":"DEPOSITO","valor":1e400,"vetorConhecido":[0,0,0]}').status_code,
         "transferência sem destino": sync(0, 0, h, "TRANSFERENCIA", 1, v).status_code,
     }
-    esperado = {"sem token": 401, "conta de outro dono": 403, "Idempotency-Key com ':'": 422, "conta inexistente": 404, "saldo insuficiente": 400,
+    esperado = {"sem token": 401, "conta de outro dono": 403, "Idempotency-Key com ':'": 422, "conta inexistente": 404, "saldo insuficiente": 422,
                 "tipo inválido": 422, "vetor de tamanho errado": 422, "valor infinito": 422,
                 "transferência sem destino": 422}
-    rel.checar("erros do /sincronizar: 401, 403, 404, 400 e 422 nos casos certos", codigos == esperado, str(codigos))
+    rel.checar("erros do /sincronizar: 401, 403, 404 e 422 nos casos certos (saldo insuficiente: 422 desde o Sprint 4)", codigos == esperado, str(codigos))
     r = sync(1, 1, h, "DEPOSITO", 1, [0, 0, 0])
     rel.checar("403 não vaza saldo nem contaAtual de quem não é dono", "saldo" not in r.text and "contaAtual" not in r.text)
 
@@ -213,7 +213,7 @@ def medir_causas(rel: Relatorio) -> None:
                  lambda: httpx.post(f"{url(0)}/contas", headers=h, json={"id": 6, "saldoInicial": 0})),
                 ("depósito na conta 3 (mesma agência, mesma dona)",
                  lambda: httpx.post(f"{url(0)}/contas/3/depositar", headers=h, json={"valor": 1})),
-                ("crédito na conta 3 vindo da agência 1 (RabbitMQ)", credito),
+                ("crédito na conta 3 vindo da agência 1 (2PC)", credito),
                 ("eleição de líder (a 2 cai e volta)", eleicao),
             ]
             for nome, causa in causas:

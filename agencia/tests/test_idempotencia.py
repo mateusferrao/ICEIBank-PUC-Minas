@@ -1,7 +1,8 @@
 """F7: idempotência de transferências (funcionalidade adicional do Sprint 1).
 
-Os casos entre agências (a chave virando messageId, a deduplicação no consumidor
-e a chave liberada após falha de publicação) estão em test_mensageria.py.
+Desde o Sprint 4, a chave vira o txId do 2PC. Os casos entre agências (mesma
+chave em outra agência de entrada, mesma chave com outro corpo) estão em
+test_coordenador.py.
 """
 
 
@@ -31,12 +32,17 @@ def test_chave_diferente_aplica_de_novo(cliente):
     assert cliente.get("/contas/0").json()["saldo"] == 40.0  # dois débitos
 
 
-def test_chave_e_liberada_quando_destino_local_nao_existe(cliente):
+def test_abort_fica_guardado_na_chave(cliente):
+    """Sprint 4: a chave é a transação (txId). Uma transferência abortada (destino
+    inexistente) continua abortada num reenvio com a mesma chave, mesmo que a
+    conta passe a existir: para transferir, é uma operação nova, com chave nova.
+    (Até o Sprint 3, o 404 liberava a chave; mudança declarada em DECISOES.)"""
     cliente.post("/contas", json={"id": 0, "saldoInicial": 100})
     corpo = {"idOrigem": 0, "idDestino": 3, "valor": 30}
     chave = {"Idempotency-Key": "k-erro"}
-    assert cliente.post("/transferencias", json=corpo, headers=chave).status_code == 404
+    assert cliente.post("/transferencias", json=corpo, headers=chave).status_code == 422
 
     cliente.post("/contas", json={"id": 3, "saldoInicial": 0})
-    assert cliente.post("/transferencias", json=corpo, headers=chave).status_code == 200
+    assert cliente.post("/transferencias", json=corpo, headers=chave).status_code == 422
+    assert cliente.post("/transferencias", json=corpo, headers={"Idempotency-Key": "k-nova"}).status_code == 200
     assert cliente.get("/contas/0").json()["saldo"] == 70.0

@@ -7,15 +7,16 @@
 - POST /bully/renunciar: funcionalidade adicional (D23). Um operador (D26) pede à
   líder que deixe a liderança por um tempo.
 
-As duas rotas POST exigem o token de serviço (decisão D7). O roteiro as deixa
-abertas e pergunta, na 5.5-3, se isso é um problema. Aqui elas são protegidas, e a
-agência do token precisa ser a mesma que aparece na mensagem.
+/bully/eleicao e /bully/coordenador são internas e exigem o x-token-interno (Sprint 4, seção 5.5
+e decisão S4-D4). No Sprint 3 elas usavam um JWT de serviço que também dizia QUAL
+agência mandou; o segredo compartilhado não diz, então a checagem "o token é de
+outra agência" deixou de existir (perda discutida na Pergunta A4).
 """
 from fastapi import HTTPException, Request
 
 from ..models import CoordenadorIn, EleicaoIn
 from ..respostas import JSONResponseUTF8
-from ..security import AgenciaAutenticada, OperadorAutenticado
+from ..security import OperadorAutenticado, TokenInterno
 from ..services.bully import RenunciaRecusada
 
 
@@ -30,10 +31,8 @@ async def lider(request: Request) -> dict:
     return _bully(request).estado()
 
 
-async def eleicao(request: Request, body: EleicaoIn, agencia: AgenciaAutenticada) -> dict:
+async def eleicao(request: Request, body: EleicaoIn, _: TokenInterno) -> dict:
     bully = _bully(request)
-    if agencia != body.origemId:
-        raise HTTPException(status_code=403, detail="O token de serviço é de outra agência.")
     if body.origemId >= bully.id:
         raise HTTPException(status_code=400, detail="Só uma agência de ID menor pode pedir eleição a esta.")
     return bully.receber_eleicao(body.origemId, body.vetorEnvio, body.epoca)
@@ -49,10 +48,8 @@ async def renunciar(request: Request, operador: OperadorAutenticado):
                                 content={"detail": erro.mensagem, **bully.estado()})
 
 
-async def coordenador(request: Request, body: CoordenadorIn, agencia: AgenciaAutenticada) -> dict:
+async def coordenador(request: Request, body: CoordenadorIn, _: TokenInterno) -> dict:
     bully = _bully(request)
-    if agencia != body.liderId:
-        raise HTTPException(status_code=403, detail="O token de serviço é de outra agência.")
     if body.liderId == bully.id:
         raise HTTPException(status_code=400, detail="Uma agência não anuncia liderança para si mesma.")
     return bully.receber_coordenador(body.liderId, body.vetorEnvio, body.epoca)

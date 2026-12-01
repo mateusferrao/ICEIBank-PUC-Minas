@@ -1,17 +1,15 @@
-"""Guarda o estado das transferências por chave de idempotência (funcionalidade
-adicional).
+"""Respostas já dadas, por chave de idempotência (funcionalidade adicional do
+Sprint 1).
 
-A chave vem do cliente. Cada agência tem o seu registro em memória:
-- na agência de origem, evita aplicar o débito duas vezes se a requisição for
-  reenviada;
-- na agência de destino, evita aplicar o crédito remoto duas vezes se a chamada
-  entre agências for repetida por causa de um retry de rede.
+A chave vem do cliente (cabeçalho Idempotency-Key) e vale para criar conta,
+depositar, sacar e sincronizar. Um reenvio com a mesma chave e a mesma operação
+devolve a resposta original, sem aplicar de novo; com outra operação, 422.
 
-Estados possíveis:
-- EM_ANDAMENTO: a operação está sendo processada (uma cópia concorrente recebe 409).
-- CONCLUIDA: terminou bem, e um reenvio devolve a resposta guardada.
-- FALHOU: o crédito remoto falhou (a falha conhecida). Um reenvio não debita de
-  novo, só tenta o crédito outra vez.
+Desde o Sprint 4, os registros ficam no estado durável (`estado.idempotencia`) e
+são gravados no mesmo `salvar()` da mudança de saldo: um reenvio depois de um
+reinício também é reconhecido. As transferências não passam por aqui: nelas, a
+chave vira o txId do 2PC (`coordenador.derivar_tx_id`), e o registro da
+coordenação faz esse papel.
 """
 
 
@@ -23,34 +21,26 @@ _CHAVE_VALIDA = re.compile(r"[A-Za-z0-9_-]{1,100}")
 
 
 def validar_chave_cliente(chave: str | None) -> None:
-    """A Idempotency-Key vem do cliente (Sprint 3, revisão): só letras, números,
-    '-' e '_', até 100 caracteres (um UUID serve). Sem ':', o cliente não consegue
-    montar uma chave que imite as internas ("op:...", "tr:...", "credito:...")."""
+    """A Idempotency-Key vem do cliente: só letras, números, '-' e '_', até 100
+    caracteres (um UUID serve). Sem ':', o cliente não consegue montar uma chave
+    que imite as internas, no formato "op:usuario:conta:chave"."""
     if chave is not None and not _CHAVE_VALIDA.fullmatch(chave):
         raise HTTPException(status_code=422, detail="Idempotency-Key inválida: use até 100 letras, números, '-' ou '_'.")
 
 
 class Idempotencia:
-    EM_ANDAMENTO = "EM_ANDAMENTO"
     CONCLUIDA = "CONCLUIDA"
-    FALHOU = "FALHOU"
 
-    def __init__(self) -> None:
-        self._registros: dict[str, dict] = {}
+    def __init__(self, persistidos: dict[str, dict] | None = None) -> None:
+        self._persistidos: dict[str, dict] = persistidos if persistidos is not None else {}
 
     def obter(self, chave: str) -> dict | None:
-        return self._registros.get(chave)
+        return self._persistidos.get(chave)
 
-    def marcar_em_andamento(self, chave: str, contexto: dict | None = None) -> None:
-        self._registros[chave] = {"status": self.EM_ANDAMENTO, "contexto": contexto}
-
-    def concluir(self, chave: str, resposta: dict, impressao: tuple | None = None) -> None:
+    def concluir(self, chave: str, resposta: dict, impressao: tuple | list | None = None) -> None:
         """`impressao` identifica a operação (Sprint 3): um reenvio com a mesma
-        chave e outra operação é recusado em vez de devolver a resposta errada."""
-        self._registros[chave] = {"status": self.CONCLUIDA, "resposta": resposta, "impressao": impressao}
-
-    def falhar(self, chave: str, contexto: dict) -> None:
-        self._registros[chave] = {"status": self.FALHOU, "contexto": contexto}
-
-    def remover(self, chave: str) -> None:
-        self._registros.pop(chave, None)
+        chave e outra operação é recusado em vez de devolver a resposta errada.
+        Guardada como lista, porque é assim que ela volta do JSON depois de um
+        reinício. Quem chama grava o estado (`estado.salvar()`) em seguida."""
+        self._persistidos[chave] = {"status": self.CONCLUIDA, "resposta": resposta,
+                                    "impressao": list(impressao) if impressao is not None else None}
