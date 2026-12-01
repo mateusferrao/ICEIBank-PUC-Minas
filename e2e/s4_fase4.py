@@ -257,7 +257,10 @@ def roteiro(rel: Relatorio) -> None:
         voltou = esperar(lambda: reinicios("agencia-2") > antes, timeout=30)
         esperar_no_ar((2,))
         aplicou = esperar(lambda: conta(1)["saldo"] == base1 + 30, timeout=40)
-        st2, corpo2 = transferir(0, 30, chave)  # o cliente repete com a mesma chave para saber o resultado
+        # A 2 volta e há uma eleição (503 SEM_LIDER enquanto ela corre): o cliente
+        # repete quando há líder, com a mesma chave, para saber o resultado.
+        esperar_lider(2, timeout=30)
+        st2, corpo2 = transferir(0, 30, chave)
         depois = conta(1)["saldo"]
         rel.checar(f"cenário 4 ({n}/3): a líder caiu depois de GRAVAR o COMMIT; a 1ª resposta ao cliente foi {st} "
                    "(503 RESULTADO_INCERTO se a 2 não voltou a tempo, ou 200 se ela voltou e respondeu o status); "
@@ -265,7 +268,7 @@ def roteiro(rel: Relatorio) -> None:
                    "transferir de novo", st in (0, 200, 503) and voltou and aplicou and st2 == 200
                    and isinstance(corpo2, dict) and corpo2.get("resultado") == "COMMIT"
                    and conta(1)["saldo"] == depois == base1 + 30,
-                   f"1ª: {st} {str(corpo)[:140]}; repetição: {st2}; conta 1 {base1} -> {conta(1)['saldo']}")
+                   f"1ª: {st} {str(corpo)[:140]}; repetição: {st2} {str(corpo2)[:120]}; conta 1 {base1} -> {conta(1)['saldo']}")
         invariante(rel, f"cenário 4 ({n}/3)", total)
         if n == 1:
             trecho(rel, "Log do cenário 4 (repetição 1)", desde, corpo2.get("txId") if isinstance(corpo2, dict) else None)

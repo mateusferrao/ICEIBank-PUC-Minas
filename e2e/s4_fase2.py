@@ -143,6 +143,11 @@ def roteiro(rel: Relatorio) -> None:
                total == 1400.0 and conta(0, 0)["reservado"] == 0.0, str(total))
 
     # --- falha: participante cai depois de votar ------------------------------------
+    # Aqui o teste faz o papel da coordenadora 2, então a agência 2 de verdade fica
+    # parada, como na tarefa 6.5. Ao voltar, a agência 0 pergunta logo à coordenadora
+    # gravada (seção 8.2; auditoria final, R3). Com a 2 no ar, ela responderia ABORT
+    # (não conhece a transação) e a reserva sairia antes da verificação.
+    compose("stop", "agencia-2")
     compose("up", "-d", "agencia-0", env={"FALHA_2PC_0": "participante-apos-votar"})
     esperar_no_ar((0,))
     antes = reinicios("agencia-0")
@@ -162,11 +167,13 @@ def roteiro(rel: Relatorio) -> None:
                          if "FALHA INJETADA" in ln or "2PC_" in ln or "pronta" in ln or "Uvicorn running" in ln))
     rel.checar("a promessa estava em disco: depois do reinício a conta 0 tem 70 reservados",
                conta(0, 0)["reservado"] == 70.0, str(conta(0, 0)))
-    time.sleep(10)  # idade mínima de 6 s antes de perguntar + o intervalo de 3 s
-    # Com o código final (Parte C no ar), a agência 2 tem /2pc/status e não conhece
-    # 'queda-voto' (quem "coordenou" foi este teste): responde ABORT por aborto
-    # presumido, e o participante resolve a dúvida sozinho. Na Fase 2, sem a rota,
-    # ele ficava BLOQUEADO (ver DECISOES, "Tarefa 6.5 numa agência com o 2PC completo").
+    compose("start", "agencia-2")
+    esperar_no_ar((2,), timeout=60)
+    time.sleep(8)  # a próxima consulta do participante (a cada 3 s)
+    # A agência 2 tem /2pc/status e não conhece 'queda-voto' (quem "coordenou" foi
+    # este teste): responde ABORT por aborto presumido, e o participante resolve a
+    # dúvida sozinho. Na Fase 2, sem a rota, ele ficava BLOQUEADO (ver DECISOES,
+    # "Tarefa 6.5 numa agência com o 2PC completo").
     novos = tipos(0)
     rel.checar("em dúvida, ele pergunta à coordenadora 2; com a Parte C no ar ela não conhece a transação e "
                "responde ABORT (aborto presumido): 2PC_RESOLVIDA_POR_CONSULTA e os 70 liberados",
@@ -182,6 +189,7 @@ def roteiro(rel: Relatorio) -> None:
     rel.checar("a decisão ABORT libera os 70 reservados", conta(0, 0)["reservado"] == 0.0, str(conta(0, 0)))
 
     # --- falha: participante cai antes de aplicar -----------------------------------
+    compose("stop", "agencia-2")  # de novo, o teste é a coordenadora (ver acima)
     compose("up", "-d", "agencia-0", env={"FALHA_2PC_0": "participante-antes-de-aplicar"})
     esperar_no_ar((0,))
     preparar(0, "queda-aplicar", valor=30)
@@ -201,7 +209,8 @@ def roteiro(rel: Relatorio) -> None:
     rel.checar("a decisão reenviada é aplicada uma vez: saldo 830, reservado 0",
                r.status_code == 200 and (c["saldo"], c["reservado"]) == (830.0, 0.0), str(c))
     compose("up", "-d", "agencia-0")  # sem FALHA_2PC
-    esperar_no_ar((0,))
+    compose("start", "agencia-2")
+    esperar_no_ar((0, 2))
     rel.checar("soma final: 1400 - 30 (o COMMIT de 'queda-aplicar', outro débito chamado à mão) = 1370",
                soma() == 1370.0, str(soma()))
     tr = httpx.get(f"{url(0)}/2pc/transacoes", headers=interno(), timeout=5).json()
