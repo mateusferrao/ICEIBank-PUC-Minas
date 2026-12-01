@@ -82,6 +82,14 @@ def mostrar(agencia: dict) -> list[str]:
         motivo = f"  motivo: {p['motivo']}" if p.get("estado") == "ABORTADO" and p.get("motivo") else ""
         linhas.append(f"  [participante] {p['txId'][:8]}  {op.get('tipo')} conta {op.get('idConta')} "
                       f"valor {_reais(op.get('valor'))}  estado={p['estado']}  coordenador={p.get('coordenador')}{motivo}")
+    pendentes = dados.get("outbox", [])
+    if pendentes:
+        # Funcionalidade adicional: comprovantes que a coordenadora ainda não
+        # conseguiu entregar ao SNS (ela continua tentando).
+        linhas.append(f"  [outbox] {len(pendentes)} evento(s) de comprovante pendente(s):")
+        for e in pendentes:
+            ev = e.get("evento") or {}
+            linhas.append(f"    {e['txId'][:8]}  {ev.get('resultado')}  tentativas={e.get('tentativas', 0)}")
     if not dados.get("coordenacoes") and not dados.get("participacoes"):
         linhas.append("  (nenhuma transação)")
     return linhas

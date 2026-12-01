@@ -76,6 +76,8 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
         if abortadas:
             print(f"[Agência {id_agencia}] recuperação: {abortadas} transação(ões) com aborto presumido", flush=True)
         await _app.state.coordenador.iniciar()
+        if _app.state.coordenador.eventos_nuvem is not None:
+            await _app.state.coordenador.eventos_nuvem.iniciar()  # publicador do outbox
         await _app.state.participante.iniciar()
         # Bully depois do 2PC: a eleição inicial e o heartbeat ficam agendados
         # e começam quando a porta já estiver aberta (ver ServicoBully._subida).
@@ -88,7 +90,7 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
         await _app.state.participante.parar()
         await _app.state.coordenador.parar()
         if _app.state.coordenador.eventos_nuvem is not None:
-            await _app.state.coordenador.eventos_nuvem.aguardar()
+            await _app.state.coordenador.eventos_nuvem.parar()
 
     # charset=utf-8 explícito: o Windows PowerShell 5.1 (o do roteiro) lê JSON sem
     # charset como ISO-8859-1 e mostraria "sincronizaÃ§Ã£o".
@@ -178,8 +180,10 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
     nuvem = app.state.coordenador.eventos_nuvem
     # Sem esta linha, o aluno que esqueceu o SNS_TOPIC_ARN só perceberia pela
     # falta de comprovantes.
-    print(f"[Agência {id_agencia}] nuvem: " + (f"publicando as decisões em {nuvem.topico}" if nuvem
-                                                else "desligada (SNS_TOPIC_ARN vazio)"), flush=True)
+    print(f"[Agência {id_agencia}] nuvem: " + (
+        f"publicando as decisões em {nuvem.topico} "
+        + ("(com outbox: reenvia até o SNS aceitar)" if nuvem.outbox else "(melhor esforço, OUTBOX=0)")
+        if nuvem else "desligada (SNS_TOPIC_ARN vazio)"), flush=True)
     if app.state.bully is not None:
         # Renúncia (S4-D13): recusada enquanto houver transação em votação.
         app.state.bully.votacao_aberta = app.state.coordenador.votacao_aberta

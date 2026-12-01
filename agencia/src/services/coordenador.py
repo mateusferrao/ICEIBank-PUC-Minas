@@ -173,11 +173,13 @@ class Coordenador:
         # DECISÃO: COMMIT só se todos votaram SIM. Gravar é o ponto sem volta.
         self._decidir(coord, "COMMIT" if all(p["voto"] == "SIM" for p in coord["participantes"]) else "ABORT")
         falhar("coordenador-apos-decidir", self.id)
-        if self.eventos_nuvem is not None and tx_id in self.estado.duravel.outbox:
-            # Parte F: notificação "melhor esforço" para o comprovante, fora do
-            # caminho crítico (roda em segundo plano). Como no roteiro, só aqui:
-            # a recuperação (aborto presumido) não publica.
-            self.eventos_nuvem.publicar_decisao(self.estado.duravel.outbox[tx_id]["evento"])
+        if self.eventos_nuvem is not None:
+            # Parte F: 1ª tentativa de publicar o comprovante, fora do caminho
+            # crítico (em segundo plano). No modo do roteiro (OUTBOX=0) é a única,
+            # e a recuperação não publica; com o outbox, o publicador continua
+            # tentando e também publica o aborto presumido da recuperação.
+            entrada = self.estado.duravel.outbox.get(tx_id)
+            self.eventos_nuvem.publicar_decisao(entrada["evento"] if entrada else self.evento_comprovante(coord))
 
         # FASE 2: uma tentativa curta de entrega; o resto fica com a reentrega.
         self._em_entrega.add(tx_id)
@@ -218,10 +220,11 @@ class Coordenador:
         coord.update(decisao=decisao, estado=DECIDIDA, vetorDecisao=vetor, decididaEm=time.time())
         if presumido:
             coord["presumido"] = True
-        if self.eventos_nuvem is not None:
-            # Outbox: com a nuvem ligada, o evento do comprovante vai no MESMO
-            # salvar() da decisão. A entrada sai quando o SNS aceita o evento
-            # (eventos_nuvem.py); sem a nuvem, nada é guardado.
+        if self.eventos_nuvem is not None and self.eventos_nuvem.outbox:
+            # Outbox (funcionalidade adicional): o evento do comprovante vai no
+            # MESMO salvar() da decisão. O publicador (eventos_nuvem.py) o reenvia
+            # até o SNS aceitar, inclusive depois de uma queda; a entrada sai quando
+            # ele aceita. No modo do roteiro (OUTBOX=0) ou sem a nuvem, nada é guardado.
             estado.duravel.outbox[coord["txId"]] = {"txId": coord["txId"], "estado": "PENDENTE", "tentativas": 0,
                                                    "evento": self.evento_comprovante(coord)}
         estado.duravel.salvar()

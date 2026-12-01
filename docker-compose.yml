@@ -25,6 +25,9 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       SNS_TOPIC_ARN: ${SNS_TOPIC_ARN:-}
+      # Funcionalidade adicional (outbox): 1 = o evento do comprovante é gravado com
+      # a decisão e reenviado até o SNS aceitar; 0 = melhor esforço, como no roteiro.
+      OUTBOX: ${OUTBOX:-1}
     ports: ["4000:4000"]
     volumes: ["dados-0:/dados"]
     restart: on-failure

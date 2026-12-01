@@ -1,13 +1,31 @@
-"""Publicação do resultado de cada transferência no SNS (Sprint 4, Parte F, seção 10.3).
+"""Publicação do resultado de cada transferência no SNS (Sprint 4, Parte F, seção
+10.3) e o padrão outbox (funcionalidade adicional do Sprint 4).
 
 Equivalente em Python do `eventosNuvem.js` do roteiro. A coordenadora chama
-`publicar_decisao` logo depois de gravar a decisão. É uma notificação "melhor
-esforço", FORA do caminho crítico do 2PC:
+`publicar_decisao` logo depois de gravar a decisão. A publicação fica FORA do
+caminho crítico do 2PC:
 - roda em segundo plano (a resposta ao cliente não espera por ela);
-- tem timeout curto (2 s para conectar e 2 s para ler) e nenhuma nova tentativa;
-- se a nuvem estiver fora do ar, a transferência não é afetada: só o comprovante
-  deixa de ser gerado. O log registra NUVEM_EVENTO_PUBLICADO ou
-  NUVEM_PUBLICACAO_FALHOU.
+- cada tentativa tem timeout curto (2 s para conectar e 2 s para ler) e o boto3
+  não tenta de novo sozinho;
+- se a nuvem estiver fora do ar, a transferência não é afetada. O log registra
+  NUVEM_EVENTO_PUBLICADO ou NUVEM_PUBLICACAO_FALHOU.
+
+Dois modos, escolhidos pela variável OUTBOX:
+
+- OUTBOX=0 (o modo do roteiro, "melhor esforço"): uma única tentativa, logo depois
+  da decisão. Se falhar, o comprovante daquela transferência nunca é gerado, e a
+  recuperação (aborto presumido) não publica nada.
+
+- OUTBOX=1 (padrão; a funcionalidade adicional): o evento é gravado no MESMO
+  salvar() da decisão (`estado.outbox`, ver coordenador._decidir). Um publicador
+  em segundo plano reenvia cada entrada pendente, a cada OUTBOX_INTERVALO_S, até o
+  SNS aceitar, e só então a apaga (gravando). Como a entrada está em disco, ela
+  sobrevive a uma queda da agência, e o aborto presumido da recuperação também é
+  publicado. Antes de publicar, confere se o tópico tem alguma inscrição: logo
+  depois de o LocalStack reiniciar (ele não guarda estado), o tópico pode existir
+  sem a fila inscrita, e um evento publicado ali iria para ninguém. Um evento
+  pode sair duas vezes (a agência cai entre publicar e apagar a entrada); a Lambda
+  é idempotente, então isso é inofensivo: entrega "pelo menos uma vez".
 
 Só fica ativo se SNS_TOPIC_ARN estiver definido. O endpoint vem de
 AWS_ENDPOINT_URL (no compose, http://localstack:4566), lido pelo próprio boto3.
@@ -18,11 +36,22 @@ import asyncio
 import json
 import os
 import threading
+import time
 from typing import Callable
+
+INSCRICAO_VALIDA_S = 10.0  # por quanto tempo vale a última conferência de "o tópico tem inscrição"
 
 
 def topico_configurado() -> str:
     return os.environ.get("SNS_TOPIC_ARN", "").strip()
+
+
+def outbox_ligado() -> bool:
+    return os.environ.get("OUTBOX", "1").strip() != "0"
+
+
+def _intervalo_padrao() -> float:
+    return float(os.environ.get("OUTBOX_INTERVALO_S", "3"))
 
 
 def _cliente_sns():
@@ -37,27 +66,48 @@ def _cliente_sns():
                                       retries={"max_attempts": 0, "mode": "standard"}))
 
 
+class TopicoSemInscricao(Exception):
+    """O tópico existe, mas nenhuma fila está inscrita: publicar agora seria perder o evento."""
+
+
 class EventosNuvem:
-    def __init__(self, estado, topico: str, criar_cliente: Callable | None = None):
+    def __init__(self, estado, topico: str, criar_cliente: Callable | None = None,
+                 outbox: bool | None = None, intervalo: float | None = None):
         self.estado = estado
         self.topico = topico
+        self.outbox = outbox_ligado() if outbox is None else outbox
+        self.intervalo = _intervalo_padrao() if intervalo is None else intervalo
         self._criar_cliente = criar_cliente or _cliente_sns
         self._cliente = None
         self._trava = threading.Lock()
+        self._inscricao_ok_ate = 0.0
         self._tarefas: set[asyncio.Task] = set()
+        self._em_andamento: set[str] = set()  # txIds sendo publicados agora (decisão ou laço)
+        self._falhas: dict[str, int] = {}     # tentativas sem sucesso, por txId (só para o log)
+        self._laco: asyncio.Task | None = None
 
+    # ------------------------------------------------------------------ envio
     def _enviar(self, mensagem: str) -> None:
         """Roda numa thread: cria o cliente na 1ª vez (o import do boto3 e a criação
-        do cliente levam centenas de ms e não podem travar o event loop) e publica."""
+        do cliente levam centenas de ms e não podem travar o event loop), confere
+        a inscrição (só no modo outbox) e publica."""
         with self._trava:
             if self._cliente is None:
                 self._cliente = self._criar_cliente()
             cliente = self._cliente
+        if self.outbox and time.monotonic() >= self._inscricao_ok_ate:
+            inscricoes = cliente.list_subscriptions_by_topic(TopicArn=self.topico).get("Subscriptions", [])
+            if not inscricoes:
+                raise TopicoSemInscricao(self.topico)
+            self._inscricao_ok_ate = time.monotonic() + INSCRICAO_VALIDA_S
         cliente.publish(TopicArn=self.topico, Message=mensagem)
 
     def publicar_decisao(self, evento: dict) -> None:
-        """Agenda a publicação e volta na hora (não bloqueia o 2PC)."""
-        tarefa = asyncio.get_running_loop().create_task(self._publicar(evento))
+        """1ª tentativa, logo depois da decisão. Agenda e volta na hora (não bloqueia o 2PC)."""
+        self._agendar(self._publicar(evento, pelo_outbox=False))
+
+    def _agendar(self, corrotina) -> None:
+        tarefa = asyncio.get_running_loop().create_task(corrotina)
         self._tarefas.add(tarefa)  # guarda a referência até terminar
         tarefa.add_done_callback(self._fim_da_tarefa)
 
@@ -67,25 +117,74 @@ class EventosNuvem:
             # Uma falha ao REGISTRAR o resultado (por exemplo, disco) não pode sumir.
             print(f"[eventos_nuvem] erro ao registrar a publicação: {type(tarefa.exception()).__name__}", flush=True)
 
-    async def _publicar(self, evento: dict) -> bool:
+    async def _publicar(self, evento: dict, pelo_outbox: bool) -> bool:
+        tx_id = evento["txId"]
+        if tx_id in self._em_andamento:
+            return False  # a outra tentativa (decisão ou laço) cuida dele
+        self._em_andamento.add(tx_id)
         estado = self.estado
         try:
-            # O boto3 é síncrono: tudo roda numa thread para não travar o event loop.
-            await asyncio.to_thread(self._enviar, json.dumps(evento, ensure_ascii=False))
-        except Exception as erro:  # noqa: BLE001 - qualquer falha da nuvem só vira log
-            entrada = estado.duravel.outbox.get(evento["txId"])
+            try:
+                # O boto3 é síncrono: tudo roda numa thread para não travar o event loop.
+                await asyncio.to_thread(self._enviar, json.dumps(evento, ensure_ascii=False))
+            except Exception as erro:  # noqa: BLE001 - qualquer falha da nuvem só vira log
+                falhas = self._falhas[tx_id] = self._falhas.get(tx_id, 0) + 1
+                entrada = estado.duravel.outbox.get(tx_id)
+                if entrada is not None:
+                    entrada["tentativas"] = entrada.get("tentativas", 0) + 1
+                # Com a nuvem fora por muito tempo, o laço tenta a cada poucos
+                # segundos: o log (e a gravação do contador) só na 1ª e a cada 20.
+                if falhas == 1 or falhas % 20 == 0:
+                    if entrada is not None:
+                        estado.duravel.salvar()
+                    codigo = "TOPICO_SEM_INSCRICAO" if isinstance(erro, TopicoSemInscricao) else type(erro).__name__
+                    estado.registro.registrar("NUVEM_PUBLICACAO_FALHOU", estado.relogio.evento_local(), {
+                        "txId": tx_id, "erro": codigo, "tentativa": falhas,
+                        **({"pendenteNoOutbox": True} if entrada is not None else {})})
+                return False
+            # Publicado: a entrada do outbox não é mais necessária.
+            entrada = estado.duravel.outbox.pop(tx_id, None)
             if entrada is not None:
-                entrada["tentativas"] = entrada.get("tentativas", 0) + 1
-                estado.duravel.salvar()  # a entrada fica PENDENTE (ver o outbox, funcionalidade adicional)
-            estado.registro.registrar("NUVEM_PUBLICACAO_FALHOU", estado.relogio.evento_local(),
-                                      {"txId": evento["txId"], "erro": type(erro).__name__})
-            return False
-        # Publicado: a entrada do outbox não é mais necessária.
-        if estado.duravel.outbox.pop(evento["txId"], None) is not None:
-            estado.duravel.salvar()
-        estado.registro.registrar("NUVEM_EVENTO_PUBLICADO", estado.relogio.evento_local(),
-                                  {"txId": evento["txId"], "resultado": evento["resultado"]})
-        return True
+                estado.duravel.salvar()
+            tentativas = self._falhas.pop(tx_id, 0) + 1
+            estado.registro.registrar("NUVEM_EVENTO_PUBLICADO", estado.relogio.evento_local(), {
+                "txId": tx_id, "resultado": evento["resultado"], "tentativa": tentativas,
+                **({"pelo": "outbox"} if pelo_outbox else {})})
+            return True
+        finally:
+            self._em_andamento.discard(tx_id)
+
+    # ------------------------------------------------------- publicador do outbox
+    async def drenar(self) -> int:
+        """Uma passada pelo outbox: tenta publicar cada entrada pendente. Devolve
+        quantas foram publicadas."""
+        publicadas = 0
+        for tx_id, entrada in list(self.estado.duravel.outbox.items()):
+            if entrada.get("estado") == "PENDENTE" and tx_id not in self._em_andamento:
+                publicadas += await self._publicar(entrada["evento"], pelo_outbox=True)
+        return publicadas
+
+    async def _laco_outbox(self) -> None:
+        while True:
+            await asyncio.sleep(self.intervalo)
+            try:
+                await self.drenar()
+            except Exception as erro:  # noqa: BLE001 - o laço não pode morrer
+                print(f"[eventos_nuvem] erro no publicador do outbox: {type(erro).__name__}", flush=True)
+
+    async def iniciar(self) -> None:
+        if self.outbox:
+            self._laco = asyncio.create_task(self._laco_outbox())
+
+    async def parar(self) -> None:
+        if self._laco is not None:
+            self._laco.cancel()
+            try:
+                await self._laco
+            except asyncio.CancelledError:
+                pass
+            self._laco = None
+        await self.aguardar()
 
     async def aguardar(self) -> None:
         """Testes e desligamento: espera as publicações em andamento."""

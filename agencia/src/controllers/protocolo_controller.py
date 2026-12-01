@@ -36,5 +36,6 @@ async def transacoes(request: Request, _: TokenInterno) -> dict:
         "agencia": estado.id_agencia,
         "coordenacoes": list(estado.duravel.coordenacoes.values()),
         "participacoes": list(estado.duravel.participacoes.values()),
+        "outbox": list(estado.duravel.outbox.values()),  # eventos de comprovante ainda não aceitos pelo SNS
         "vetor": estado.relogio.atual(),
     }

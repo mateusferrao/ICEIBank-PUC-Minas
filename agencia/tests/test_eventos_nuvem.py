@@ -16,9 +16,17 @@ TOPICO = "arn:aws:sns:us-east-1:000000000000:iceibank-transferencias-concluidas"
 
 
 class SnsFalso:
-    def __init__(self, erro: Exception | None = None, atraso: float = 0.0):
+    def __init__(self, erro: Exception | None = None, atraso: float = 0.0, inscrito: bool = True):
         self.publicados: list[dict] = []
-        self.erro, self.atraso = erro, atraso
+        self.erro, self.atraso, self.inscrito = erro, atraso, inscrito
+        self.consultas_de_inscricao = 0
+
+    def list_subscriptions_by_topic(self, TopicArn):  # noqa: N803
+        self.consultas_de_inscricao += 1
+        if self.erro:
+            raise self.erro
+        return {"Subscriptions": [{"Endpoint": "arn:aws:sqs:us-east-1:000000000000:comprovantes"}]
+                if self.inscrito else []}
 
     def publish(self, TopicArn, Message):  # noqa: N803 - mesma assinatura do boto3
         if self.atraso:
@@ -29,8 +37,11 @@ class SnsFalso:
         return {"MessageId": "m-1"}
 
 
-def opcoes(sns) -> dict:
-    return {"eventos_nuvem": lambda estado: EventosNuvem(estado, TOPICO, criar_cliente=lambda: sns)}
+def opcoes(sns, outbox: bool = True, intervalo: float = 60.0) -> dict:
+    """Por padrão, o laço do outbox praticamente não roda (60 s): cada teste chama
+    drenar() quando quer uma passada."""
+    return {"eventos_nuvem": lambda estado: EventosNuvem(estado, TOPICO, criar_cliente=lambda: sns,
+                                                         outbox=outbox, intervalo=intervalo)}
 
 
 def test_sem_sns_topic_arn_nao_publica_nada(monkeypatch):
@@ -75,7 +86,8 @@ def test_nuvem_fora_do_ar_nao_afeta_a_transferencia():
         assert r.status_code == 200 and r.json()["resultado"] == "COMMIT"
         await rede.apps[2].state.coordenador.eventos_nuvem.aguardar()
         falhou = rede.eventos(2, "NUVEM_PUBLICACAO_FALHOU")
-        assert falhou and falhou[-1]["detalhes"] == {"txId": r.json()["txId"], "erro": "EndpointConnectionError"}
+        assert falhou and falhou[-1]["detalhes"] == {"txId": r.json()["txId"], "erro": "EndpointConnectionError",
+                                                     "tentativa": 1, "pendenteNoOutbox": True}
         assert (await conta(rede, 0))["saldo"] == 70.0 and (await conta(rede, 1))["saldo"] == 30.0
     rodar(cenario)
 
@@ -96,13 +108,13 @@ def test_publicacao_lenta_nao_atrasa_a_resposta():
     rodar(cenario)
 
 
-def test_recuperacao_nao_publica_o_aborto_presumido(queda):
-    """Como no roteiro (Pergunta F3): a decisão tomada pela recuperação não é
-    publicada no modo melhor esforço; esse comprovante nunca é gerado."""
+def test_modo_do_roteiro_recuperacao_nao_publica_o_aborto_presumido(queda):
+    """OUTBOX=0, como no roteiro (Pergunta F3): a decisão tomada pela recuperação
+    não é publicada; esse comprovante nunca é gerado."""
     sns = SnsFalso()
 
     async def cenario(rede):
-        await subir_tres(rede, opcoes_2pc=opcoes(sns))
+        await subir_tres(rede, opcoes_2pc=opcoes(sns, outbox=False))
         await criar(rede, 0, 100)
         await criar(rede, 1, 0)
         queda.setattr(falhas, "ponto_ativo", lambda i: "coordenador-antes-de-decidir" if i == 2 else "")
@@ -112,10 +124,10 @@ def test_recuperacao_nao_publica_o_aborto_presumido(queda):
         except falhas.QuedaInjetada:
             pass
         await rede.derrubar(2)
-        await rede.subir(2, opcoes_2pc=opcoes(sns))
+        await rede.subir(2, opcoes_2pc=opcoes(sns, outbox=False))
         assert rede.eventos(2, "2PC_ABORTO_PRESUMIDO")
         await asyncio.sleep(0.3)
-        assert sns.publicados == []
+        assert sns.publicados == [] and rede.apps[2].state.duravel.outbox == {}
     rodar(cenario)
 
 
@@ -147,7 +159,7 @@ def test_boto3_de_verdade_com_endpoint_fora_do_ar_falha_rapido(monkeypatch):
 
     async def publicar():
         inicio = time.monotonic()
-        ok = await eventos._publicar({"txId": "t-real", "resultado": "COMMIT"})
+        ok = await eventos._publicar({"txId": "t-real", "resultado": "COMMIT"}, pelo_outbox=False)
         return ok, time.monotonic() - inicio
 
     ok, duracao = asyncio.run(publicar())
@@ -168,7 +180,8 @@ def test_criar_o_cliente_do_boto3_nao_trava_o_event_loop():
 
     async def cenario(rede):
         await subir_tres(rede, opcoes_2pc={
-            "eventos_nuvem": lambda estado: EventosNuvem(estado, TOPICO, criar_cliente=cliente_lento)})
+            "eventos_nuvem": lambda estado: EventosNuvem(estado, TOPICO, criar_cliente=cliente_lento,
+                                                         intervalo=60)})
         await criar(rede, 0, 100)
         await criar(rede, 1, 0)
         inicio = time.monotonic()
@@ -192,7 +205,7 @@ def test_outbox_so_com_a_nuvem_ligada_e_a_entrada_sai_quando_o_sns_aceita():
         ok = await transferir(rede, 0, 0, 1, 10)
         await coord.eventos_nuvem.aguardar()
         assert ok.json()["txId"] not in rede.apps[2].state.duravel.outbox  # publicado: a entrada saiu
-        coord.eventos_nuvem = EventosNuvem(rede.apps[2].state, TOPICO, criar_cliente=lambda: sns_fora)
+        coord.eventos_nuvem = EventosNuvem(rede.apps[2].state, TOPICO, criar_cliente=lambda: sns_fora, outbox=True)
         falhou = await transferir(rede, 0, 0, 1, 10)
         await coord.eventos_nuvem.aguardar()
         entrada = rede.apps[2].state.duravel.outbox[falhou.json()["txId"]]
