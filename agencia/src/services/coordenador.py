@@ -231,7 +231,8 @@ class Coordenador:
         """O que vai para a nuvem (seção 10.3), com o valor em reais."""
         return {"txId": coord["txId"], "resultado": coord["decisao"], "idOrigem": coord["idOrigem"],
                 "idDestino": coord["idDestino"], "valor": coord["valor"], "coordenador": self.id,
-                "decididaEm": datetime.now(timezone.utc).isoformat()}
+                # Mesmo formato do new Date().toISOString() do roteiro (UTC com "Z").
+                "decididaEm": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
 
     def _receber_vetor(self, vetor) -> None:
         """Só junta ao relógio um vetor bem formado (3 inteiros >= 0)."""

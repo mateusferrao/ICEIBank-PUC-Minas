@@ -340,7 +340,7 @@ Cmd '$auth = @{ Authorization = "Bearer $(Entrar)" }'
 Cmd '$tr = Invoke-RestMethod -Uri "http://localhost:4000/transferencias" -Method Post -ContentType "application/json" -Headers $auth -Body ''{"idOrigem":0,"idDestino":1,"valor":25}''; $tr.txId'
 Cmd 'do { Start-Sleep -Seconds 2 } until ([int](docker compose exec localstack awslocal dynamodb scan --table-name comprovantes --select COUNT --query Count --output text) -ge 3)'
 Cmd '$c = Invoke-RestMethod -Uri "{API}/$($tr.txId)"; $c.indice | Format-List; $c.comprovante | Format-List'
-Cmd 'try { Invoke-RestMethod -Uri "{API}/00000000-0000-0000-0000-000000000000" } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message }'
+Cmd 'try { Invoke-RestMethod -Uri "{API}/00000000-0000-0000-0000-000000000000" } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message | ConvertFrom-Json | Format-List }'
 Cmd 'Get-Date'
 """.replace("{API}", API_COMPROVANTES))
     capturar("nuvem-fora-do-ar", largura_ps="132x72+0+0", fs=10, espera=75,
@@ -354,7 +354,7 @@ Cmd 'Start-Sleep -Seconds 3; docker compose logs agencia-2 | Select-String "NUVE
 Cmd 'docker compose start localstack'
 Cmd 'do { Start-Sleep -Seconds 2 } until ($(try { (Invoke-RestMethod -Uri "http://localhost:4566/_localstack/health" -TimeoutSec 2).services.lambda } catch { $null }))'
 Cmd 'docker compose exec localstack sh /scripts/init.sh'
-Cmd 'try { Invoke-RestMethod -Uri "{API}/$($tr.txId)" } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message }'
+Cmd 'try { Invoke-RestMethod -Uri "{API}/$($tr.txId)" } catch { "StatusCode: " + [int]$_.Exception.Response.StatusCode; $_.ErrorDetails.Message | ConvertFrom-Json | Format-List }'
 Cmd 'Get-Date'
 """.replace("{API}", API_COMPROVANTES))
 

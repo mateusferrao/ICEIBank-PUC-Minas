@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 
 from src.services import falhas
@@ -56,7 +57,7 @@ def test_commit_e_abort_sao_publicados_com_o_evento_do_roteiro():
         assert eventos[nao.json()["txId"]]["resultado"] == "ABORT"
         ev = eventos[ok.json()["txId"]]
         assert (ev["idOrigem"], ev["idDestino"], ev["valor"], ev["coordenador"]) == (0, 1, 30.0, 2)
-        assert ev["decididaEm"]
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", ev["decididaEm"])  # como toISOString()
         publicados = rede.eventos(2, "NUVEM_EVENTO_PUBLICADO")
         assert {e["detalhes"]["txId"] for e in publicados} == set(eventos)
     rodar(cenario)
