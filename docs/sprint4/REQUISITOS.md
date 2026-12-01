@@ -15,26 +15,26 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| G1 | Backend continua em Python (mesma linguagem do Sprint 1); código Node do roteiro só como referência | 2.2 | todas | [ ] |
+| G1 | Backend continua em Python (mesma linguagem do Sprint 1); código Node do roteiro só como referência | 2.2 | todas | [x] `agencia/` em Python/FastAPI; o código Node do roteiro só como referência (desvios em DECISOES) |
 | G2 | App Flutter não quebra: trata 2PC mais lento, 422 (ABORT, com motivos) e 503 | 2.2, S4-D9 | 3 | [x] app trata o 2PC (prazo 20 s, 422 com motivos, 503, chave até resultado certo): `test/api_e_estado_test.dart`, `fase3-regressao-app.md` |
 | G3 | Backend dos Sprints 1-3 reorganizado, não descartado (login, JWT, posse, sync, Bully, renúncia continuam) | 4 | todas | [x] regressões da Fase 3: S1/S2 34/34, Bully 22/22, sync 19/19, renúncia 33/33, frontend 17/17, app 32/32, offline 36/36 (`docs/sprint4/e2e/fase3-regressao-*.md`) |
 | G4 | JWT continua nas rotas públicas | 4.1 | 1 | [x] JWT continua nas rotas de conta (`docs/sprint4/e2e/fase1-parte-a.md` #3; `tests/test_auth.py`) |
 | G5 | `.env`, `agencia/data/`, `serverless/build/` no `.gitignore`; segredos nunca versionados | 4.1, S4-D1 | 1 | [x] `.gitignore` (`.env`, `agencia/data/`, `serverless/build/`); varredura de segredos antes de cada commit; relatórios trocam segredos por `<segredo do .env>` |
-| G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [ ] |
+| G6 | Prints reais com `Get-Date` visível em `evidencias/sprint4/` | 4.2, S4-D11 | 1-7 | [~] 9 de 13 prints reais (Linux, `Get-Date` no começo e no fim): `evidencias/sprint4/`; faltam os 4 da Parte F (Fase 5) |
 | G7 | Commits pequenos e incrementais (datas reais; o roteiro fala em "ao longo das 3 semanas") | 4.4 | todas | [ ] |
 | G8 | Declaração de uso de IA no `RESPOSTAS.md`; aluno consegue explicar (DEFESA.md) | nota de transparência | 7 | [ ] |
 | G9 | Portas 4000, 4001, 4002 nos containers | 4.3 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #1 |
-| G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [ ] |
+| G10 | Eventos do log com os nomes do roteiro: `2PC_INICIO`, `2PC_PREPARAR_ENVIADO`, `2PC_VOTO_SIM`, `2PC_VOTO_NAO`, `2PC_VOTO_TIMEOUT`, `2PC_DECISAO_COMMIT`/`_ABORT`, `2PC_DECISAO_ENVIADA`, `2PC_COMMIT_APLICADO`/`2PC_ABORT_APLICADO`, `2PC_CONCLUIDA`, `2PC_ABORTO_PRESUMIDO`, `2PC_RESOLVIDA_POR_CONSULTA`, `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR`, `NUVEM_EVENTO_PUBLICADO`, `NUVEM_PUBLICACAO_FALHOU`; visíveis no `docker compose logs` | 6.2, 7.1, 10.3 | 2-5 | [~] os nomes do 2PC aparecem no `docker compose logs` (trechos anexos em `docs/sprint4/e2e/fase4-falhas.md`); os `NUVEM_*` chegam na Fase 5 |
 | G11 | Tabela "comando do roteiro → comando deste projeto" (JWT, corpo da conta, `$env:TOKEN_INTERNO`) para o professor repetir as tarefas | DECISOES | 7 | [ ] |
 
 ## NG - O que o sprint deliberadamente não resolve (documentar, não implementar)
 
 | ID | Item | Fonte | Status |
 |---|---|---|---|
-| NG1 | Bloqueio do 2PC (provocar e observar, não resolver) | 2 | [ ] |
-| NG2 | Líder como ponto único de falha (transações em andamento resolvidas na recuperação, não por quem assume) | 2 | [ ] |
-| NG3 | Persistência de nível de produção (arquivo inteiro a cada mudança) | 2 | [ ] |
-| NG4 | Relógio vetorial: o roteiro supõe reinício em zero; aqui ele é restaurado (log + estado). Documentar na A3 | 2, DECISOES | [ ] |
+| NG1 | Bloqueio do 2PC (provocar e observar, não resolver) | 2 | [x] bloqueio provocado e observado, não resolvido: cenário 5 (`bloqueio.png`, `fase4-falhas.md` 37-43); explicado na Q-D2 |
+| NG2 | Líder como ponto único de falha (transações em andamento resolvidas na recuperação, não por quem assume) | 2 | [x] a nova líder não adota a transação da antiga (409 `EM_ANDAMENTO`, cenário 4b); quem resolve é a antiga ao voltar; explicado na Q-D4 |
+| NG3 | Persistência de nível de produção (arquivo inteiro a cada mudança) | 2 | [x] o arquivo de estado é regravado inteiro a cada mudança (`armazenamento.py`); limite e política de limpeza discutidos na Q-E1 |
+| NG4 | Relógio vetorial: o roteiro supõe reinício em zero; aqui ele é restaurado (log + estado). Documentar na A3 | 2, DECISOES | [x] relógio restaurado do log e do estado ao subir; explicado no rascunho da A3 |
 
 ## A - Persistência, containers e rotas internas (seção 5)
 
@@ -47,10 +47,10 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | A5 | Todo endpoint que muda saldo grava o estado: criar conta, depositar, sacar, sincronizar, transferência (caminho antigo nas Fases 1-2; 2PC depois) | 5.4 | 1 | [x] um `salvar()` por handler, depois do saldo e da chave (revisão técnica B2 corrigida); `docs/sprint4/e2e/fase1-parte-a.md` #8-9 |
 | A6 | Saque respeita o disponível: 422 (S4-D8) | 5.4 | 1 | [x] `_aplicar` (422); `test_saque_respeita_o_disponivel_e_responde_422`; `docs/sprint4/e2e/fase1-parte-a.md` #18 |
 | A7 | Rotas internas exigem `x-token-interno`; 401 "Token interno ausente ou inválido." sem ele ou com valor errado; 200 só com ele (sem JWT); JWT de usuário não serve | 5.5 | 1 | [x] `security.exigir_token_interno`; `test_rota_interna_2pc_transacoes_exige_token`, `test_rotas_do_bully_exigem_token_interno`; `docs/sprint4/e2e/fase1-parte-a.md` #11-16 |
-| A8 | Chamadas internas (Bully e 2PC) levam o token automaticamente | 5.5, 6.4 | 1 | [~] Bully envia o `x-token-interno` (`docs/sprint4/e2e/fase1-parte-a.md` #26); o cliente do 2PC chega nas Fases 2-3 |
+| A8 | Chamadas internas (Bully e 2PC) levam o token automaticamente | 5.5, 6.4 | 1 | [x] o Bully envia o `x-token-interno` (`fase1-parte-a.md` #26) e o cliente do 2PC também (preparar/decidir/status/coordenar nas Fases 3 e 4, `fase3-parte-c.md`, `fase4-falhas.md`) |
 | A9 | `GET /bully/lider` continua público | 5.5 | 1 | [x] `docs/sprint4/e2e/fase1-parte-a.md` #17 |
 | A10 | `Dockerfile` (`DATA_DIR=/dados`, `VOLUME /dados`) e `.dockerignore` | 5.6 | 1 | [x] `agencia/Dockerfile`, `agencia/.dockerignore`; `docs/sprint4/e2e/fase1-parte-a.md` #1 |
-| A11 | `docker-compose.yml`: 3 agências, volumes nomeados `dados-0/1/2`, `restart: on-failure`, `TOKEN_INTERNO` obrigatório, `FALHA_2PC_N`, variáveis AWS, profile `nuvem` | 5.7 | 1 | [~] `docker-compose.yml` completo; o reinício `on-failure` só é exercitado pelas falhas injetadas da Parte D (Fase 4): `docker compose stop/kill` e SIGTERM não contam como falha |
+| A11 | `docker-compose.yml`: 3 agências, volumes nomeados `dados-0/1/2`, `restart: on-failure`, `TOKEN_INTERNO` obrigatório, `FALHA_2PC_N`, variáveis AWS, profile `nuvem` | 5.7 | 1 | [x] `docker-compose.yml` completo; o `restart: on-failure` foi exercitado pelas quedas injetadas (RestartCount 0 → 1 nos cenários 8.2 e 8.3, `fase4-falhas.md`). `docker compose stop/kill` e SIGTERM não contam como falha |
 | A12 | `.env` (não versionado) e `.env.example` (versionado, sem segredo) | 5.7, 10.6 | 1 | [x] `.env.example` (com o aviso do UTF-16 no PowerShell 5.1); `.env` ignorado |
 | A13 | A agência não sobe sem `AGENCIA_ID` válido ou sem `TOKEN_INTERNO` | 5.8 | 1 | [x] `criar_app` recusa sem `AGENCIA_ID` válido e sem `TOKEN_INTERNO` (ASCII, não vazio); `test_agencia_id_invalido_impede_a_subida`, `test_token_interno_vazio_ou_nao_ascii_impede_a_subida`; `docs/sprint4/e2e/fase1-parte-a.md` #28-29 |
 | A14 | Recuperação (`recuperar()`) antes de aceitar requisições | 5.8 | 3 | [x] `main.lifespan` chama `coordenador.recuperar()` antes de servir; `tests/test_coordenador.py` (`test_coordenador_cai_antes_de_decidir_aborto_presumido`) |
@@ -169,7 +169,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Pergunta | Seção | Rascunho na fase | Status |
 |---|---|---|---|---|
-| Q-A1..A4 | Temporário+rename; volume removido; relógio não persistido; limites do token | 5.10 | 1 | [ ] |
+| Q-A1..A4 | Temporário+rename; volume removido; relógio não persistido; limites do token | 5.10 | 1 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte A) |
 | Q-B1..B4 | Gravar antes do SIM; idempotência; não abortar sozinho; reserva | 6.6 | 2 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte B) |
 | Q-C1..C4 | Decisão antes de comunicar; aborto presumido; coordenador = participante; 2PC × Sprint 2 | 7.4 | 3 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte C) |
 | Q-D1..D4 | Cenário 2 sem inconsistência; safety × liveness; cliente com erro e transferência feita; troca de líder | 8.7 | 4 | [~] rascunho em `RASCUNHO-RESPOSTAS.md` (Parte D) |
@@ -193,7 +193,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Item | Status |
 |---|---|---|
-| DOC1 | `docs/sprint4/` (ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA, e2e) | [ ] |
+| DOC1 | `docs/sprint4/` (ROTEIRO, REQUISITOS, DECISOES, AMBIENTE, DEFESA, e2e) | [~] ROTEIRO, REQUISITOS, DECISOES, AMBIENTE e `e2e/` existem; falta o DEFESA (Fase 7) |
 | DOC2 | `RESPOSTAS.md` com a seção Sprint 4 no topo (funcionalidade, respostas, cenários, desvios, regressão, dívidas, declaração de IA) | [ ] |
 | DOC3 | README atualizado (como subir com Docker e LocalStack) | [ ] |
 | DOC4 | `evidencias/sprint4/README.md` (como cada print foi gerado, plataforma) | [ ] |

@@ -178,6 +178,15 @@ Pontos para avisar o professor, como pede a nota de transparência. Não são de
 - **`.env.example`.** É citado na 10.6, mas não aparece na estrutura da 4.1.
 - **Comentário do `falhas.js`.** Fala em "testes da Parte C", mas os testes de falha são da Parte D.
 
+## Dívidas conhecidas (apontadas nas revisões e não corrigidas)
+
+São pontos que as revisões independentes acharam e que ficaram de fora de propósito, por serem raros ou só de texto. Nenhum deles cria nem perde dinheiro.
+
+- **Nova líder que cai antes de repassar a transação** (revisão técnica da Fase 4). Uma nova líder recebe a repetição de um txId que é da líder antiga. Se ela cair depois de gravar PREPARANDO e antes de registrar o repasse (`_delegar`), ao voltar o `recuperar()` marca essa coordenação como aborto presumido, sem `coordenadaPor`. Um cliente que repetir a chave **nessa** agência pode ouvir "nenhum valor foi movido", enquanto a dona (a líder antiga) faz COMMIT. Os participantes não são afetados: estão vinculados à dona e recusam a decisão da outra. O que muda é só a resposta ao cliente nesse caminho, que exige uma queda exatamente nesse ponto. A correção seria o `recuperar()` repassar a transação quando os votos gravados tiverem `VINCULADA_A_OUTRO_COORDENADOR`.
+- **Saque online recusado (422) sem `codigo`** (`contas_controller._aplicar`). O app distingue "saldo insuficiente" de "dinheiro reservado" pelo texto do `detail`. Na sincronização offline, o mesmo caso tem código próprio (409 `SALDO_RESERVADO`).
+- **Motivo genérico no participante.** A participação abortada guarda "Decisão ABORT do coordenador.", seja o ABORT por voto, por timeout ou por aborto presumido. O motivo de verdade está na coordenação (`transacoes.py` mostra os votos) e na resposta ao cliente.
+- **Corrida no teste do app offline** (`e2e/fase4_offline.js`). Na regressão da Fase 4, a 1ª execução deu 26/36: o 2º valor digitado (o saque de 5) não entrou na fila, e as verificações seguintes falharam em cascata. A reexecução, sem mudança de código, deu 36/36. A causa provável é a tela limpar o campo um quadro depois de o teste digitar o próximo valor, risco que o próprio teste comenta. É uma instabilidade do teste, não do app: o mesmo fluxo passou no Sprint 3 e na regressão da Fase 3 (`fase3-regressao-offline.md`, 36/36).
+
 ## Ambiente de validação (não faz parte da entrega)
 
 O container onde a IA valida tem um proxy TLS. Para o Docker funcionar aqui, há três ajustes **só deste ambiente**; o `Dockerfile` e o `docker-compose.yml` do aluno não mudam. Detalhes em `AMBIENTE.md`.
