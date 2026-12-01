@@ -61,19 +61,19 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 
 | ID | Requisito | Fonte | Fase | Status |
 |---|---|---|---|---|
-| B1 | `falhas`: 4 pontos (`FALHA_2PC`), cada um uma única vez (marcador no volume) | 6.1, 8 | 2 | [ ] |
-| B2 | `preparar` com chave `txId:tipo` (mesma agência participa duas vezes) | 6.2 | 2 | [ ] |
-| B3 | Voto SIM no débito reserva o valor e grava **antes** de responder | 6.2 | 2 | [ ] |
-| B4 | Voto NAO grava ABORTADO com motivo, sem reservar (conta inexistente, saldo disponível insuficiente) | 6.2 | 2 | [ ] |
-| B5 | `preparar` idempotente | 6.2 | 2 | [ ] |
-| B6 | `decidir`: COMMIT move o dinheiro (débito: saldo e reserva; crédito: saldo), ABORT libera a reserva; idempotente; grava tudo junto | 6.2 | 2 | [ ] |
-| B7 | `decidir` de transação desconhecida: ABORT ok (com lápide, T6); COMMIT → 409 | 6.2, 6.3 | 2 | [ ] |
-| B8 | Em dúvida: pergunta ao coordenador (`/2pc/status`) periodicamente; registra `2PC_RESOLVIDA_POR_CONSULTA`; `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR` uma vez | 6.2 | 2 | [ ] |
-| B9 | Rotas internas `/2pc/preparar`, `/2pc/decidir`, `/2pc/status/{txId}`, `/2pc/transacoes` (com `vetor`) | 6.3 | 2 | [ ] |
-| B10 | Bully: COORDENADOR de ID menor recusado (já existe desde o Sprint 3; conferido por teste) | 6.4 | 2 | [ ] |
+| B1 | `falhas`: 4 pontos (`FALHA_2PC`), cada um uma única vez (marcador no volume) | 6.1, 8 | 2 | [x] `services/falhas.py` (marcador `falha-2pc-agencia-N-<ponto>.consumida`); `tests/test_participante.py`; `docs/sprint4/e2e/fase2-parte-b.md` (quedas reais com reinício) |
+| B2 | `preparar` com chave `txId:tipo` (mesma agência participa duas vezes) | 6.2 | 2 | [x] `chave_participacao`; `test_mesma_agencia_participa_duas_vezes_da_mesma_transacao`; `docs/sprint4/e2e/fase2-parte-b.md` |
+| B3 | Voto SIM no débito reserva o valor e grava **antes** de responder | 6.2 | 2 | [x] `Participante.preparar`; `test_promessa_gravada_antes_de_responder_sim`; `docs/sprint4/e2e/fase2-parte-b.md` (queda depois de votar) |
+| B4 | Voto NAO grava ABORTADO com motivo, sem reservar (conta inexistente, saldo disponível insuficiente) | 6.2 | 2 | [x] `_motivo_para_nao`; `test_voto_nao_grava_aborto_sem_reservar`; `docs/sprint4/e2e/fase2-parte-b.md` |
+| B5 | `preparar` idempotente | 6.2 | 2 | [x] `test_preparar_repetido_nao_reserva_duas_vezes`; `docs/sprint4/e2e/fase2-parte-b.md` |
+| B6 | `decidir`: COMMIT move o dinheiro (débito: saldo e reserva; crédito: saldo), ABORT libera a reserva; idempotente; grava tudo junto | 6.2 | 2 | [x] `Participante.decidir`; `test_tarefa_6_5_commit_duas_vezes_e_abort`; `docs/sprint4/e2e/fase2-parte-b.md` |
+| B7 | `decidir` de transação desconhecida: ABORT ok (com lápide, T6); COMMIT → 409 | 6.2, 6.3 | 2 | [x] `test_abort_de_transacao_desconhecida_grava_lapide`, `test_commit_de_transacao_desconhecida_responde_409`; `docs/sprint4/e2e/fase2-parte-b.md` |
+| B8 | Em dúvida: pergunta ao coordenador (`/2pc/status`) periodicamente; registra `2PC_RESOLVIDA_POR_CONSULTA`; `2PC_BLOQUEADA_AGUARDANDO_COORDENADOR` uma vez | 6.2 | 2 | [~] `resolver_em_duvida`; `test_em_duvida_fica_bloqueado_e_depois_resolve_por_consulta`; no Docker o BLOQUEADA aparece (`docs/sprint4/e2e/fase2-parte-b.md`); a resolução real por consulta depende do `/2pc/status` (Fase 3) |
+| B9 | Rotas internas `/2pc/preparar`, `/2pc/decidir`, `/2pc/status/{txId}`, `/2pc/transacoes` (com `vetor`) | 6.3 | 2 | [~] `/2pc/preparar`, `/2pc/decidir`, `/2pc/transacoes` prontas (`docs/sprint4/e2e/fase2-parte-b.md`); `/2pc/status` vem com o coordenador (Fase 3) |
+| B10 | Bully: COORDENADOR de ID menor recusado (já existe desde o Sprint 3; conferido por teste) | 6.4 | 2 | [x] `docs/sprint4/e2e/fase2-parte-b.md` (a 2 recusa COORDENADOR da 0) |
 | B11 | Bully envia o token interno | 6.4 | 1 | [x] `bully._post`; `docs/sprint4/e2e/fase1-parte-a.md` #26 |
-| B12 | Tarefa 6.5: preparar `teste-1` (reserva visível), COMMIT 2× (idempotente), `teste-2` ABORT (reserva liberada, saldo igual). Feita com a agência 2 parada e também com ela no ar (aborto presumido; ver "Observações sobre o próprio roteiro" em DECISOES) | 6.5 | 2 | [ ] |
-| B13 | Vínculo com o coordenador (T1) | DECISOES | 2 | [ ] |
+| B12 | Tarefa 6.5: preparar `teste-1` (reserva visível), COMMIT 2× (idempotente), `teste-2` ABORT (reserva liberada, saldo igual). Feita com a agência 2 parada e também com ela no ar (aborto presumido; ver "Observações sobre o próprio roteiro" em DECISOES) | 6.5 | 2 | [~] `docs/sprint4/e2e/fase2-parte-b.md`: feita no PowerShell com a agência 2 parada; a variante com ela no ar (aborto presumido) é refeita na Fase 3 |
+| B13 | Vínculo com o coordenador (T1) | DECISOES | 2 | [x] `test_vinculo_com_o_coordenador`; `docs/sprint4/e2e/fase2-parte-b.md` |
 
 ## C - Coordenador e nova transferência (seção 7)
 
@@ -182,7 +182,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | ID | Mensagem | Conteúdo | Seção | Status |
 |---|---|---|---|---|
 | CM1 | `feat(sprint4): persistencia atomica, containers e rotas internas protegidas` | Parte A | 5.9 | [x] |
-| CM2 | `feat(2pc): participante com reserva de fundos, idempotencia e resolucao de duvida` | Parte B | 6.5 | [ ] |
+| CM2 | `feat(2pc): participante com reserva de fundos, idempotencia e resolucao de duvida` | Parte B | 6.5 | [x] |
 | CM3 | `feat(2pc): coordenador com decisao duravel, reentrega e aborto presumido` | Parte C | 7.3 | [ ] |
 | CM4 | `test(2pc): cenarios de falha de participante e coordenador, e bloqueio` | Parte D | 8.6 | [ ] |
 | CM5 | `feat(observabilidade): script de estado das transacoes 2pc` | Parte E | 9.2 | [ ] |

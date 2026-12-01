@@ -45,4 +45,6 @@ def registrar_rotas(app: FastAPI) -> None:
     app.add_api_route("/bully/renunciar", bully_controller.renunciar, methods=["POST"])
 
     # Rotas internas do 2PC (Sprint 4): só com o x-token-interno.
+    app.add_api_route("/2pc/preparar", protocolo_controller.preparar, methods=["POST"])
+    app.add_api_route("/2pc/decidir", protocolo_controller.decidir, methods=["POST"])
     app.add_api_route("/2pc/transacoes", protocolo_controller.transacoes, methods=["GET"])

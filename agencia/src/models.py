@@ -104,3 +104,37 @@ class SincronizarIn(BaseModel):
     idDestino: int | None = Field(None, ge=0)
 
     _centavos = field_validator("valor")(_positivo_em_centavos)
+
+
+# ---------------------------------------------------------------------------
+# 2PC (Sprint 4): mensagens internas entre agências
+# ---------------------------------------------------------------------------
+# txId: um UUID nas transações reais; letras, números, "-" e "_" para aceitar
+# também os testes manuais do roteiro ("teste-1").
+TxId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
+
+
+class OperacaoIn(BaseModel):
+    tipo: Literal["DEBITO", "CREDITO"]
+    idConta: Annotated[StrictInt, Field(ge=0)]
+    valor: float = Field(..., gt=0, le=_VALOR_MAXIMO, allow_inf_nan=False)
+
+    _centavos = field_validator("valor")(_positivo_em_centavos)
+
+
+class PrepararIn(BaseModel):
+    txId: TxId
+    operacao: OperacaoIn
+    coordenador: IdAgencia
+    vetorEnvio: Vetor | None = None
+    # Opcionais, mandados pela coordenadora no débito: o dono que pediu a
+    # transferência (posse) e o vetor que o app conhecia (sincronização offline).
+    usuario: Annotated[str, Field(max_length=50)] | None = None
+    vetorEsperado: Vetor | None = None
+
+
+class DecidirIn(BaseModel):
+    txId: TxId
+    decisao: Literal["COMMIT", "ABORT"]
+    coordenador: IdAgencia | None = None
+    vetorEnvio: Vetor | None = None

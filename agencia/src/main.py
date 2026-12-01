@@ -39,11 +39,13 @@ from .services.event_log import RegistroEventos
 from .services.idempotencia import Idempotencia
 from .services.bully import TIPOS_BULLY, ServicoBully
 from .services.mensageria import broker_padrao
+from .services.participante import Participante
 from .services.vetorial import RelogioVetorial
 
 
 
-def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | dict = True) -> FastAPI:
+def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | dict = True,
+              opcoes_2pc: dict | None = None) -> FastAPI:
     """`bully`: True liga a eleição de líder com os valores padrão (3 s / 1 s);
     False desliga (testes dos Sprints 1 e 2, que não querem HTTP entre agências);
     um dict passa parâmetros ao ServicoBully (testes do Bully: cliente HTTP falso
@@ -68,6 +70,8 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     async def lifespan(_app: FastAPI):
         # Conecta ao broker e começa a consumir a fila desta agência.
         await _app.state.broker.iniciar(id_agencia, _app.state.handler_credito)
+        # 2PC: o participante começa a perguntar pelas transações em dúvida.
+        await _app.state.participante.iniciar()
         # Bully depois do broker: a eleição inicial e o heartbeat ficam agendados
         # e começam quando a porta já estiver aberta (ver ServicoBully._subida).
         if _app.state.bully is not None:
@@ -76,6 +80,7 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
         yield
         if _app.state.bully is not None:
             await _app.state.bully.parar()
+        await _app.state.participante.parar()
         await _app.state.broker.fechar()
 
     # charset=utf-8 explícito: o Windows PowerShell 5.1 (o do roteiro) lê JSON sem
@@ -152,6 +157,9 @@ def criar_app(id_agencia: int | None = None, criar_broker=None, bully: bool | di
     # (docker compose do Sprint 4), a agência sobe sem mensageria.
     app.state.broker = (criar_broker or broker_padrao)()
     app.state.handler_credito = criar_handler(app)
+    # 2PC (Sprint 4). `opcoes_2pc` serve aos testes (cliente HTTP falso, intervalos curtos).
+    opcoes_2pc = opcoes_2pc or {}
+    app.state.participante = Participante(app.state, **opcoes_2pc.get("participante", {}))
 
     registrar_rotas(app)
     return app
