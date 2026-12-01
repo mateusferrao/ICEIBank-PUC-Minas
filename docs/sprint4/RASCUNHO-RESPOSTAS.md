@@ -406,7 +406,7 @@ Para um banco, não é aceitável: o cliente fica sem comprovante de uma transfe
 - nos cenários 3 da Parte D, repetidos com o SNS ativo, o aborto presumido decidido pela recuperação não é publicado. Os 3 txIds ficaram **sem comprovante** (404).
 
 O **padrão outbox** faz o evento ser parte da mesma gravação atômica da decisão:
-- `coordenador._decidir` já grava, **no mesmo `salvar()`**, a decisão e uma entrada `outbox[txId]` com o evento e o estado PENDENTE;
+- `coordenador._decidir` já grava, **no mesmo `salvar()`**, a decisão e uma entrada `outbox[txId]` com o evento e o estado PENDENTE, sempre que a nuvem está ligada. Na Fase 5, a entrada sai quando o SNS aceita o evento; se a publicação falha, ela fica PENDENTE, mas nada a reenvia ainda;
 - um publicador em segundo plano reenvia cada entrada pendente até o SNS aceitar, e só então a marca como publicada (gravando);
 - ao reiniciar, as entradas pendentes continuam no disco e são publicadas;
 - se o publicador cair entre publicar e marcar, o evento sai de novo, o que é inofensivo porque a Lambda é idempotente (pergunta 1). Isso é "pelo menos uma vez" de ponta a ponta.
