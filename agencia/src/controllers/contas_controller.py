@@ -175,6 +175,13 @@ def _aplicar(estado, conta: dict, valor_reais: float, sinal: int) -> tuple[list[
     menos o reservado por transferências 2PC em andamento) e responde 422."""
     valor_centavos = reais_para_centavos(valor_reais)
     if sinal < 0 and saldo_disponivel_centavos(conta) < valor_centavos:
+        reservado = conta.get("reservado_centavos", 0)
+        if reservado and conta["saldo_centavos"] >= valor_centavos:
+            # O dinheiro existe, mas parte dele está em dúvida (reservada por uma
+            # transferência 2PC em andamento): o cliente precisa saber o porquê.
+            raise HTTPException(status_code=422, detail=(
+                f"Saldo insuficiente: R$ {centavos_para_reais(reservado):.2f} estão reservados por uma "
+                "transferência em andamento."))
         raise HTTPException(status_code=422, detail="Saldo insuficiente.")
     ts = estado.relogio.evento_local()
     conta["saldo_centavos"] += sinal * valor_centavos

@@ -131,7 +131,11 @@ def test_saque_respeita_o_disponivel_e_responde_422(pasta):
     c.app.state.contas.obter(0)["reservado_centavos"] = 4000
     r = c.post("/contas/0/sacar", json={"valor": 70})
     assert r.status_code == 422
+    # O saldo dá, o disponível não: a mensagem diz que há dinheiro reservado.
+    assert r.json()["detail"] == "Saldo insuficiente: R$ 40.00 estão reservados por uma transferência em andamento."
     assert c.get("/contas/0").json()["saldo"] == 100.0
+    # Sem saldo de verdade, a mensagem é a de sempre.
+    assert c.post("/contas/0/sacar", json={"valor": 150}).json()["detail"] == "Saldo insuficiente."
     assert c.post("/contas/0/sacar", json={"valor": 60}).status_code == 200
 
 

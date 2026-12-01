@@ -39,6 +39,8 @@ CONCLUIDA = "CONCLUIDA"
 
 TIMEOUT_VOTO_S = float(os.environ.get("COORDENADOR_TIMEOUT_S", "2"))
 INTERVALO_REENTREGA_S = float(os.environ.get("COORDENADOR_REENTREGA_S", "3"))
+MOTIVO_ABORTO_PRESUMIDO = ("A coordenadora caiu antes de decidir; ao voltar, abortou a transação (aborto "
+                           "presumido). Nenhum valor foi movido.")
 # Respostas 409 do participante que são definitivas: insistir não muda nada.
 _RECUSAS_DEFINITIVAS = ("TRANSACAO_DESCONHECIDA", "VINCULADA_A_OUTRO_COORDENADOR", "DECISAO_CONFLITANTE")
 
@@ -94,11 +96,15 @@ class Coordenador:
             # Na mesma agência, o NAO de uma operação faz a outra votar NAO como
             # "já abortada": para o cliente, só o motivo de verdade interessa.
             nao = [p for p in nao if p.get("codigo") != "JA_ABORTADA"]
+        motivos = [p.get("motivo") for p in nao if p.get("motivo")]
+        codigos = [p.get("codigo") for p in nao if p.get("codigo")]
+        if coord.get("presumido"):
+            motivos, codigos = [MOTIVO_ABORTO_PRESUMIDO], ["ABORTO_PRESUMIDO"]
         return {
             "txId": coord["txId"],
             "resultado": coord["decisao"],
-            "motivos": [p.get("motivo") for p in nao if p.get("motivo")],
-            "codigos": [p.get("codigo") for p in nao if p.get("codigo")],
+            "motivos": motivos,
+            "codigos": codigos,
             "pendentesDeConfirmacao": [p["agencia"] for p in coord["participantes"] if not p.get("confirmou")],
             "coordenador": self.id,
         }
@@ -198,6 +204,8 @@ class Coordenador:
         estado = self.estado
         vetor = estado.relogio.evento_local()
         coord.update(decisao=decisao, estado=DECIDIDA, vetorDecisao=vetor, decididaEm=time.time())
+        if presumido:
+            coord["presumido"] = True
         # Outbox: o evento do comprovante vai no MESMO salvar() da decisão.
         estado.duravel.outbox[coord["txId"]] = {"txId": coord["txId"], "estado": "PENDENTE", "tentativas": 0,
                                                "evento": self.evento_comprovante(coord)}
@@ -322,6 +330,8 @@ class Coordenador:
             return {"txId": tx_id, "decisao": "EM_ANDAMENTO"}
         resposta = {"txId": tx_id, "decisao": coord["decisao"], "estado": coord["estado"],
                     "impressao": coord.get("impressao")}
+        if coord.get("presumido"):
+            resposta["presumido"] = True
         if coord.get("coordenadaPor") is not None:
             # Esta agência só abortou o que estava ligado a ela; o resultado da
             # transferência é o da coordenadora dona.

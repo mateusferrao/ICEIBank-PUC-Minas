@@ -34,7 +34,7 @@ from .. import config
 from ..models import TransferenciaIn, Vetor, reais_para_centavos
 from ..respostas import JSONResponseUTF8 as JSONResponse
 from ..security import TokenInterno, UsuarioAutenticado, garantir_posse
-from ..services.coordenador import derivar_tx_id
+from ..services.coordenador import MOTIVO_ABORTO_PRESUMIDO, derivar_tx_id
 from ..services.idempotencia import validar_chave_cliente
 
 ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
@@ -141,8 +141,12 @@ async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
     if dados.get("impressao") is not None and dados["impressao"] != impressao:
         return 422, {"detail": "Esta Idempotency-Key já foi usada para outra transferência.",
                      "codigo": "CHAVE_REUTILIZADA", "txId": tx_id}
-    return (200 if decisao == "COMMIT" else 422), {"txId": tx_id, "resultado": decisao, "motivos": [], "codigos": [],
-                                                    "coordenador": agencia, "consultadoNaCoordenadora": True}
+    presumido = decisao == "ABORT" and dados.get("presumido")
+    return (200 if decisao == "COMMIT" else 422), {
+        "txId": tx_id, "resultado": decisao,
+        "motivos": [MOTIVO_ABORTO_PRESUMIDO] if presumido else [],
+        "codigos": ["ABORTO_PRESUMIDO"] if presumido else [],
+        "coordenador": agencia, "consultadoNaCoordenadora": True}
 
 
 async def _esperar_decisao(estado, agencia: int, tx_id: str, impressao: list) -> tuple[int, dict] | None:

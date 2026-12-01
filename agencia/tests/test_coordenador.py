@@ -193,6 +193,12 @@ def test_coordenador_cai_antes_de_decidir_aborto_presumido(queda):
         # consulta do participante em dúvida (os dois estão na seção 8.3).
         assert rede.eventos(0, "2PC_ABORT_APLICADO")
         assert (await conta(rede, 0))["saldo"] == 100.0 and (await conta(rede, 1))["saldo"] == 0.0
+        # Quem perguntar depois (cliente repetindo a chave, agência de entrada)
+        # recebe o motivo do aborto presumido, e não uma lista vazia.
+        coord = rede.apps[2].state.coordenador
+        assert coord.status_de("t83")["presumido"] is True
+        resumo = coord.resumo(coord._coordenacoes["t83"])
+        assert resumo["codigos"] == ["ABORTO_PRESUMIDO"] and "aborto presumido" in resumo["motivos"][0]
     rodar(cenario)
 
 
