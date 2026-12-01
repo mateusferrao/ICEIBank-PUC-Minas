@@ -36,6 +36,10 @@ A cada fase, duas revisões independentes (outras instâncias do modelo, uma com
 - um relógio vetorial que perdia a causalidade;
 - uma publicação dupla no outbox.
 
+No fim, três auditorias independentes revisaram o repositório inteiro: requisitos, qualidade e bugs. Elas acharam 8 bugs, entre eles um aborto presumido que contradizia um COMMIT, e todos foram corrigidos com teste ([`fase8-auditoria.md`](docs/sprint4/e2e/fase8-auditoria.md)).
+
+**Autoria dos commits.** Os commits do Sprint 4 foram feitos pelo Claude Code, por isso o autor no Git é "Claude". Cada commit traz a linha `Co-Authored-By` e o link da sessão. As decisões são minhas, e o código foi revisado por mim.
+
 Eu li e revisei o que foi entregue e consigo explicar cada parte (`docs/sprint4/DEFESA.md`).
 
 **Sprint 3.** Usei o Claude (Anthropic), pelo Claude Code, em todo o Sprint 3:
@@ -768,6 +772,12 @@ Rodada no fim da Fase 6, com o código final do backend (`docs/sprint4/e2e/fase6
   - o saque recusado (422) sem `codigo`;
   - o motivo genérico "Decisão ABORT do coordenador." no participante;
   - a corrida no teste offline.
+- **Da auditoria final** ([`fase8-auditoria.md`](docs/sprint4/e2e/fase8-auditoria.md), seção 3):
+  - o formato de erro varia entre as rotas (`detail`, `erro`, `mensagem`), e por isso o app e o frontend leem as três chaves;
+  - há duplicação de código entre os controllers e entre os laços de fundo;
+  - alguns testes dependem de `sleep`;
+  - a imagem Docker roda como root e leva o `pytest`;
+  - suspeitas não provadas: duas sincronizações concorrentes com o mesmo vetor, o cache de 10 s da inscrição no outbox e a reentrega sequencial.
 - **Commits.** O roteiro (4.4) fala em commits "ao longo das 3 semanas". Este sprint foi feito em poucos dias (30/11 e 01/12/2026), com as datas reais nos commits, sem datas fabricadas. Os commits são pequenos e por parte, e usam as mensagens do roteiro.
 
 # Sprint 3: eleição de líder (Bully), app Flutter e offline-first

@@ -143,7 +143,7 @@ Legenda: `[ ]` pendente · `[x]` feito e verificado · `[~]` feito com ressalva 
 | APP1 | App: 422 mostra os motivos; 503 mostra a mensagem; timeout da transferência 20 s; chave mantida até um resultado certo (2xx/400/403/404/422); textos sem RabbitMQ; txId visível | S4-D9, T2 | 3 | [x] `api.dart` (prazo 20 s, `resultadoIncerto`), `contas.dart`, `conta_page.dart`; `test/api_e_estado_test.dart` |
 | APP2 | App: saque 422 (antes 400) e sync 409 `SALDO_RESERVADO` tratados | S4-D8, S4-D12 | 1/3 | [x] saque 422 e sync 409 `SALDO_RESERVADO` (tratado como "tentar de novo", `contas.dart`) |
 | APP3 | Frontend web: mesma compatibilidade (motivos, 503, txId) | S4-D9 | 3 | [x] `frontend/js/api.js` (chave mantida até resultado certo), `controller.js` (txId); `fase3-regressao-frontend-web.md` (17/17, inclui o 422 ABORT com motivo) |
-| APP4 | `flutter analyze` e `flutter test` verdes; E2E do app web e do frontend atualizados | plano | 3 | [x] `flutter analyze` sem problemas, `flutter test` 47; `fase3-regressao-app.md` 32/32, `fase3-regressao-offline.md` 36/36, `fase3-regressao-frontend-web.md` 17/17 |
+| APP4 | `flutter analyze` e `flutter test` verdes; E2E do app web e do frontend atualizados | plano | 3 | [x] `flutter analyze` sem problemas, `flutter test` 47 (rodado de novo na auditoria final, `e2e/fase8-auditoria.md`); `fase3-regressao-app.md` 32/32, `fase3-regressao-offline.md` 36/36, `fase3-regressao-frontend-web.md` 17/17 |
 
 ## EV - Evidências (seção 4.2), todas reais com `Get-Date`
 
