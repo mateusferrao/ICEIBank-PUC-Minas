@@ -7,7 +7,6 @@ Uso (da raiz do repositório):
 from __future__ import annotations
 
 import concurrent.futures
-import json
 import os
 import subprocess
 import sys
@@ -18,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from compose import (RAIZ, Relatorio, compose, esperar, esperar_lider, esperar_no_ar, eventos, interno, login,
+from compose import (RAIZ, Relatorio, compose, esperar, esperar_lider, esperar_no_ar, interno, login,
                      pwsh, subir_do_zero, tipos, url)
 
 TAREFA_73 = r'''

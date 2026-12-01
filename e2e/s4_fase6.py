@@ -26,9 +26,9 @@ from pathlib import Path
 import httpx
 
 from compose import RAIZ, Relatorio, compose, esperar_lider, esperar_no_ar, eventos, interno, login, pwsh, url
-from s4_fase4 import (cenario_3, conta, desligar_falhas, em_duvida, esperar, invariante, ligar_falha, reinicios,
+from s4_fase4 import (cenario_3, desligar_falhas, em_duvida, esperar, invariante, ligar_falha, reinicios,
                       soma, transferir)
-from s4_fase5 import TOPICO, aws, api, esperar_localstack, init_sh, item_dynamo, nuvem
+from s4_fase5 import TOPICO, aws, api, esperar_localstack, init_sh, nuvem
 
 INICIAIS = {0: 1000.0, 1: 1000.0}
 

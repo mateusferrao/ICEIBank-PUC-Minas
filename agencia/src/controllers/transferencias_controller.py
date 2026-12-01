@@ -36,11 +36,14 @@ from ..respostas import JSONResponseUTF8 as JSONResponse
 from ..security import TokenInterno, UsuarioAutenticado, garantir_posse
 from ..services.coordenador import MOTIVO_ABORTO_PRESUMIDO, derivar_tx_id
 from ..services.idempotencia import validar_chave_cliente
+from ..services.participante import PREPARADO
 
 ChaveIdempotencia = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 TIMEOUT_ENCAMINHAR_S = 15.0       # o mesmo do roteiro (7.2)
 ESPERA_RESULTADO_INCERTO_S = 2.0  # quanto perguntar à líder antes de responder 503
+MOTIVO_DELEGACAO_MUTUA = ("Duas líderes começaram esta transferência ao mesmo tempo e as duas a abortaram. "
+                          "Nenhum valor foi movido.")
 
 
 class CoordenarIn(BaseModel):
@@ -82,7 +85,8 @@ async def executar(estado, *, tx_id: str, id_origem: int, id_destino: int, valor
         status, corpo = await _encaminhar(estado, lider, pedido)
     if status == 409 and corpo.get("coordenadorDaTransacao") is not None:
         # Uma líder anterior coordena esta transação: o resultado real é o dela.
-        decidido = await _perguntar_status(estado, corpo["coordenadorDaTransacao"], tx_id, _impressao(pedido))
+        decidido = await _perguntar_status(estado, corpo["coordenadorDaTransacao"], tx_id, _impressao(pedido),
+                                           visitadas={lider})
         if decidido is not None:
             return decidido
     return status, corpo
@@ -124,7 +128,11 @@ async def _encaminhar(estado, lider: int, pedido: dict) -> tuple[int, dict]:
 
 
 async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
-                            saltos: int = 1) -> tuple[int, dict] | None:
+                            saltos: int = 1, visitadas: set[int] | None = None) -> tuple[int, dict] | None:
+    """O resultado definitivo de `tx_id` segundo a coordenadora `agencia`, ou None
+    se ainda não há um. `visitadas`: as coordenadoras que já disseram "a dona é
+    outra" nesta consulta."""
+    visitadas = set(visitadas or ()) | {agencia}
     try:
         async with asyncio.timeout(2.0):
             r = await estado.coordenador.cliente.get(f"{config.url_agencia(agencia)}/2pc/status/{tx_id}",
@@ -133,9 +141,16 @@ async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
         decisao = dados.get("decisao")
     except (httpx.HTTPError, ValueError, AttributeError, asyncio.TimeoutError):
         return None
+    if dados.get("coordenadaPor") is not None and dados["coordenadaPor"] in visitadas and decisao == "ABORT":
+        # Delegação mútua (auditoria final, bug 2): duas líderes começaram o mesmo
+        # txId e cada uma achou que a dona era a outra. Quem delega só aborta o que
+        # está ligado a ela, então nenhuma deu COMMIT: o resultado é ABORT.
+        return 422, {"txId": tx_id, "resultado": "ABORT", "motivos": [MOTIVO_DELEGACAO_MUTUA],
+                     "codigos": ["DELEGACAO_MUTUA"], "coordenador": agencia, "consultadoNaCoordenadora": True,
+                     "vetorDecisao": dados.get("vetorEnvio")}
     if dados.get("coordenadaPor") is not None and saltos > 0:
         # Essa agência não é a dona: pergunta a quem é.
-        return await _perguntar_status(estado, dados["coordenadaPor"], tx_id, impressao, saltos - 1)
+        return await _perguntar_status(estado, dados["coordenadaPor"], tx_id, impressao, saltos - 1, visitadas)
     if decisao not in ("COMMIT", "ABORT") or dados.get("coordenadaPor") is not None:
         return None
     if "estado" not in dados:
@@ -143,6 +158,10 @@ async def _perguntar_status(estado, agencia: int, tx_id: str, impressao: list,
         # mas não é resposta definitiva para o cliente: a coordenadora pode ter
         # caído antes de gravar o PREPARANDO, e repetir a chave abriria uma
         # coordenação nova que pode dar COMMIT. Fica incerto (503).
+        return None
+    if dados.get("entregaPendente"):
+        # Aborto presumido que os participantes ainda não aceitaram: outra líder
+        # pode ter coordenado o mesmo txId (auditoria final, bug 1). Fica incerto.
         return None
     if dados.get("impressao") is not None and dados["impressao"] != impressao:
         return 422, {"detail": "Esta Idempotency-Key já foi usada para outra transferência.",
@@ -169,7 +188,7 @@ def aplicar_decisao_local(estado, corpo: dict) -> None:
     """Regra T7: se esta agência participa e ainda não recebeu a decisão (ela
     estava a caminho), aplica agora, para devolver o saldo e o vetor certos."""
     if corpo.get("resultado") in ("COMMIT", "ABORT") and corpo.get("coordenador") is not None:
-        if any(p["estado"] == "PREPARADO" for p in estado.participante.da_transacao(corpo["txId"])):
+        if any(p["estado"] == PREPARADO for p in estado.participante.da_transacao(corpo["txId"])):
             estado.participante.decidir({"txId": corpo["txId"], "decisao": corpo["resultado"],
                                          "coordenador": corpo["coordenador"],
                                          "vetorEnvio": corpo.get("vetorDecisao")})

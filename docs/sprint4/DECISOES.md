@@ -261,3 +261,14 @@ O container onde a IA valida tem um proxy TLS. Para o Docker funcionar aqui, há
 - Overrides só de validação em `e2e/validacao/`:
   - `Dockerfile.python-ca`, a base com a CA;
   - `compose.nuvem.yml`, que dá ao LocalStack o proxy (`HTTPS_PROXY` para o encaminhador) e a CA, para ativar a licença.
+
+## Auditoria final (Fase 8): mudanças de comportamento
+
+Três auditorias independentes revisaram o repositório inteiro: requisitos, qualidade e bugs. O relatório está em `docs/sprint4/e2e/fase8-auditoria.md`. As mudanças que alteram o que o roteiro descreve:
+
+- **`gerar-comprovante` (bug 7).** O DynamoDB (condicional) é gravado antes do S3, e o S3 recebe o `emitidoEm` do índice. Uma reentrega não troca mais o comprovante, e S3 e DynamoDB não divergem. Uma mensagem sem `txId` ou `resultado` válidos é descartada com log, em vez de voltar à fila para sempre. Na AWS real, o papel da função precisaria também de `dynamodb:GetItem`; no LocalStack, o IAM não é aplicado (`ENFORCE_IAM` desligado).
+- **Aborto presumido só vale depois de entregue (bug 1).** Se a líder caiu logo depois de gravar PREPARANDO, uma nova líder pode ter coordenado o mesmo txId (a mesma Idempotency-Key) e dado COMMIT. Ao voltar, a antiga só responde ao cliente depois de entregar o ABORT presumido. Se um participante o recusar por estar ligado a outra coordenadora, ela passa a apontar para a dona (`coordenadaPor`) e não publica o comprovante ABORT. Até a entrega, o `/2pc/status` marca `entregaPendente`, e a agência de entrada trata isso como incerto (503), não como 422.
+- **Delegação mútua (bug 2).** Se duas coordenadoras delegaram uma para a outra, nenhuma deu COMMIT: o cliente recebe 422 ABORT (`DELEGACAO_MUTUA`), em vez de 409 para sempre.
+- **Eventos do log junto com o estado (bug 5).** Os eventos que mudam saldo (`CRIAR_CONTA`, `DEPOSITO`, `SAQUE`, `SINCRONIZACAO_OFFLINE` e `2PC_*_APLICADO`) vão na mesma gravação do estado (`logPendente`). Se a agência cair entre gravar o estado e escrever o log, eles são escritos ao subir, e o extrato não perde o movimento.
+- **`JWT_SECRET` obrigatório no compose.** O valor padrão do código está no Git; com ele, qualquer um poderia assinar um token de operador.
+

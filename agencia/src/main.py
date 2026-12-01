@@ -141,6 +141,9 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
     app.state.duravel = EstadoDuravel(id_agencia)
     app.state.relogio = RelogioVetorial(id_agencia, config.NUMERO_AGENCIAS)
     app.state.registro = RegistroEventos(f"agencia-{id_agencia}")
+    if escritos := app.state.duravel.recuperar_log(app.state.registro):
+        print(f"[Agência {id_agencia}] {escritos} evento(s) gravado(s) no estado e não no log: escritos agora",
+              flush=True)
     # O relógio é reconstruído a partir do log e, no Sprint 4, também dos vetores
     # guardados no estado: se a agência caiu entre gravar o estado e escrever no
     # log, o relógio não volta para trás de um vetor que já foi entregue a alguém.
@@ -163,10 +166,13 @@ def criar_app(id_agencia: int | None = None, bully: bool | dict = True,
             id_agencia, app.state.relogio, app.state.registro, epoca_inicial=epoca, **opcoes
         )
         # Renúncia em curso quando a agência caiu (D23): continua pelo tempo que falta.
-        renuncias = [e for e in eventos_log if e.get("tipo") == "LIDER_RENUNCIOU"]
-        if renuncias:
-            d = renuncias[-1].get("detalhes", {})
-            app.state.bully.restaurar_renuncia(renuncias[-1].get("horaParede"), d.get("recusaSegundos", 0))
+        # A última renúncia, se ela não foi encerrada antes do prazo (RENUNCIA_ENCERRADA
+        # depois dela: "nenhuma outra agência no ar"); senão, ela voltaria no reinício.
+        ultimo = next((e for e in reversed(eventos_log)
+                       if e.get("tipo") in ("LIDER_RENUNCIOU", "RENUNCIA_ENCERRADA")), None)
+        if ultimo is not None and ultimo.get("tipo") == "LIDER_RENUNCIOU":
+            d = ultimo.get("detalhes", {})
+            app.state.bully.restaurar_renuncia(ultimo.get("horaParede"), d.get("recusaSegundos", 0))
     app.state.contas = ContaRepository(app.state.duravel.contas)
     app.state.idempotencia = Idempotencia(app.state.duravel.idempotencia)
     # Sprint 4 (S4-D5): não há mais RabbitMQ. A transferência entre agências é um

@@ -13,7 +13,7 @@ import traceback
 import httpx
 from pathlib import Path
 
-from compose import (AGENCIAS, ESPERAR_AGENCIA, RAIZ, Relatorio, compose, esperar_lider, esperar_no_ar,
+from compose import (AGENCIAS, ESPERAR_AGENCIA, Relatorio, compose, esperar_lider, esperar_no_ar,
                      eventos, health, interno, login, pwsh, subir_do_zero, tipos, url)
 
 TAREFA_59 = r'''

@@ -638,11 +638,18 @@ No `PutCommand` do DynamoDB, com `ConditionExpression: 'attribute_not_exists(txI
 
 O comprovante continua um só por txId.
 
+**Mudança depois da auditoria final (bug 7).** No código do roteiro, o S3 é gravado **antes** do índice e com um `emitidoEm` novo a cada entrega. Então uma reentrega mudava o `emitidoEm` do JSON no S3, e o do DynamoDB não; e um segundo resultado para o mesmo txId trocava o comprovante no S3. Aqui a função passou a gravar o índice (condicional) **primeiro**:
+- na 1ª entrega, grava o índice e depois o S3, com o mesmo `emitidoEm`;
+- numa reentrega, a condição falha, a função lê o índice e regrava o S3 com o `emitidoEm` dele. Isso conserta um S3 que tenha falhado na 1ª vez;
+- com um resultado diferente para o mesmo txId, vale o primeiro, e nada é trocado.
+
+A função também descarta, com log, uma mensagem sem `txId` ou `resultado` válidos. Antes, ela gravava `comprovantes/undefined.json` e devolvia a mensagem à fila para sempre. Os testes estão em `agencia/tests/test_gerar_comprovante.py`, que roda o `index.mjs` no Node com S3 e DynamoDB falsos.
+
 Cenário concreto: a Lambda grava o S3 e o DynamoDB e cai (ou estoura o tempo) antes de devolver o resultado ao SQS. A mensagem volta a ficar visível depois do *visibility timeout* e é entregue de novo. O mesmo acontece se o SNS entregar duas vezes à fila, ou se a coordenadora publicar duas vezes.
 
 No E2E, o mesmo evento foi publicado mais duas vezes no SNS:
 - o índice do DynamoDB ficou igual, com o `emitidoEm` da 1ª vez, e a tabela continuou com 2 itens;
-- o JSON do S3 foi regravado (o `emitidoEm` dele mudou), porque o `PutObject` não é condicional.
+- com o código do roteiro, o JSON do S3 foi regravado, e o `emitidoEm` dele mudou. Com a versão corrigida, o S3 também fica com o `emitidoEm` da 1ª vez ([`fase5-nuvem.md`](docs/sprint4/e2e/fase5-nuvem.md), executado de novo depois da auditoria).
 
 **2. Por que `batchItemFailures` em vez de lançar uma exceção? O que aconteceria com as outras mensagens do lote?**
 

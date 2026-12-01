@@ -360,20 +360,6 @@ def test_codigos_do_409_do_decidir(pasta):
     assert decidir(c, tx="nada").json()["codigo"] == "TRANSACAO_DESCONHECIDA"
 
 
-def test_nao_pergunta_antes_da_idade_minima(pasta):
-    c = _com_conta(1000)
-    preparar(c)
-    perguntas = []
-
-    def tratar(request):
-        perguntas.append(request.url.path)
-        return httpx.Response(200, json={"decisao": "ABORT"})
-    jovem = _app(0, {"participante": {"criar_cliente": lambda: httpx.AsyncClient(transport=httpx.MockTransport(tratar)),
-                                      "intervalo": 3600, "idade_minima": 60}})
-    _resolver(jovem)
-    assert perguntas == [] and conta(jovem)["reservado"] == 100.0
-
-
 def test_ponto_de_falha_vale_por_agencia(pasta, queda, monkeypatch):
     """Revisão técnica, risco 7: o marcador leva o id da agência do app."""
     c = _com_conta(1000)
@@ -381,3 +367,37 @@ def test_ponto_de_falha_vale_por_agencia(pasta, queda, monkeypatch):
     with pytest.raises(falhas.QuedaInjetada):
         preparar(c)
     assert (pasta / "falha-2pc-agencia-0-participante-apos-votar.consumida").exists()
+
+
+def test_preparado_lido_do_disco_ao_subir_consulta_a_coordenadora_na_hora(pasta):
+    """Seção 8.2: a agência que caiu depois de votar SIM, ao voltar, pergunta à
+    coordenadora logo na subida (2PC_RESOLVIDA_POR_CONSULTA), sem esperar a idade
+    mínima que vale para um voto recente (auditoria final, R3)."""
+    c = _com_conta(1000)
+    preparar(c)
+    respostas = [{"decisao": "ABORT"}]
+
+    def tratar(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=respostas.pop(0))
+    reiniciada = _app(0, {"participante": {
+        "criar_cliente": lambda: httpx.AsyncClient(transport=httpx.MockTransport(tratar)),
+        "intervalo": 3600, "idade_minima": 3600}})  # a idade mínima não vale para o que veio do disco
+    _resolver(reiniciada)
+    tipos = [e["tipo"] for e in reiniciada.app.state.registro.ler_eventos()]
+    assert "2PC_RESOLVIDA_POR_CONSULTA" in tipos and respostas == []
+    assert (conta(reiniciada)["saldo"], conta(reiniciada)["reservado"]) == (1000.0, 0.0)
+
+
+def test_voto_recente_nao_e_consultado_antes_da_idade_minima(pasta):
+    """Um PREPARADO criado depois da subida continua esperando a idade mínima."""
+    perguntas = []
+
+    def tratar(request: httpx.Request) -> httpx.Response:
+        perguntas.append(request.url.path)
+        return httpx.Response(200, json={"decisao": "ABORT"})
+    c = _app(0, {"participante": {"criar_cliente": lambda: httpx.AsyncClient(transport=httpx.MockTransport(tratar)),
+                                  "intervalo": 3600, "idade_minima": 3600}})
+    assert c.post("/contas", json={"id": 0, "saldoInicial": 1000}).status_code == 201
+    preparar(c)
+    _resolver(c)
+    assert perguntas == []

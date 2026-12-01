@@ -63,8 +63,23 @@ def mostrar(agencia: dict) -> list[str]:
         dados = r.json()
     except ValueError:
         return linhas + ["  resposta inválida (não é JSON)"]
+    if not isinstance(dados, dict):
+        return linhas + ["  resposta inválida (o JSON não é um objeto)"]
+    try:
+        linhas += _detalhar(dados)
+    except (AttributeError, KeyError, TypeError) as erro:  # um registro sem os campos esperados
+        linhas.append(f"  resposta inesperada ({type(erro).__name__}: {erro}); as outras agências continuam")
+    return linhas
+
+
+def _id(registro: dict) -> str:
+    return str(registro.get("txId", "?"))[:8]
+
+
+def _detalhar(dados: dict) -> list[str]:
+    linhas = []
     for c in dados.get("coordenacoes", []):
-        cabeca = (f"  [coordenador]  {c['txId'][:8]}  {c.get('idOrigem')} -> {c.get('idDestino')} "
+        cabeca = (f"  [coordenador]  {_id(c)}  {c.get('idOrigem')} -> {c.get('idDestino')} "
                   f"valor {_reais(c.get('valor'))}  ")
         if c.get("coordenadaPor") is not None:
             # Registro de uma agência que recebeu o txId depois (nova líder) e o
@@ -73,15 +88,15 @@ def mostrar(agencia: dict) -> list[str]:
                           + f"coordenada pela agência {c['coordenadaPor']} (só ela decide o resultado)")
             continue
         votos = "  ".join(_voto(p) for p in c.get("participantes", []))
-        linhas.append(cabeca + f"estado={c['estado']}  decisao={c.get('decisao') or '-'}  votos: {votos}")
+        linhas.append(cabeca + f"estado={c.get('estado')}  decisao={c.get('decisao') or '-'}  votos: {votos}")
     for p in dados.get("participacoes", []):
         op = p.get("operacao") or {}
         if p.get("estado") == "LAPIDE":
-            linhas.append(f"  [participante] {p['txId'][:8]}  (lápide: ABORT recebido sem ter votado)")
+            linhas.append(f"  [participante] {_id(p)}  (lápide: ABORT recebido sem ter votado)")
             continue
         motivo = f"  motivo: {p['motivo']}" if p.get("estado") == "ABORTADO" and p.get("motivo") else ""
-        linhas.append(f"  [participante] {p['txId'][:8]}  {op.get('tipo')} conta {op.get('idConta')} "
-                      f"valor {_reais(op.get('valor'))}  estado={p['estado']}  coordenador={p.get('coordenador')}{motivo}")
+        linhas.append(f"  [participante] {_id(p)}  {op.get('tipo')} conta {op.get('idConta')} "
+                      f"valor {_reais(op.get('valor'))}  estado={p.get('estado')}  coordenador={p.get('coordenador')}{motivo}")
     pendentes = dados.get("outbox", [])
     if pendentes:
         # Funcionalidade adicional: comprovantes que a coordenadora ainda não
@@ -89,7 +104,7 @@ def mostrar(agencia: dict) -> list[str]:
         linhas.append(f"  [outbox] {len(pendentes)} evento(s) de comprovante pendente(s):")
         for e in pendentes:
             ev = e.get("evento") or {}
-            linhas.append(f"    {e['txId'][:8]}  {ev.get('resultado')}  tentativas={e.get('tentativas', 0)}")
+            linhas.append(f"    {_id(e)}  {ev.get('resultado')}  tentativas={e.get('tentativas', 0)}")
     if not dados.get("coordenacoes") and not dados.get("participacoes"):
         linhas.append("  (nenhuma transação)")
     return linhas

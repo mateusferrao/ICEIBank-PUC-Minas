@@ -130,8 +130,23 @@ class Coordenador:
                 return 409, {"detail": "Esta transferência ainda está em votação. Tente de novo em instantes.",
                              "codigo": "EM_ANDAMENTO",
                              "txId": tx_id}
+            if self._aborto_presumido_sem_confirmar(existente) and tx_id not in self._em_entrega:
+                # Aborto presumido ainda não entregue: a líder que assumiu enquanto esta
+                # caía pode ter coordenado o mesmo txId (e dado COMMIT). Antes de
+                # responder, entrega o ABORT: um participante ligado a outra
+                # coordenadora o recusa e diz quem é a dona (auditoria final, bug 1).
+                self._em_entrega.add(tx_id)
+                try:
+                    await self._entregar(existente)
+                finally:
+                    self._em_entrega.discard(tx_id)
             if existente.get("coordenadaPor") is not None:
                 return 409, self._de_outra(existente)
+            if self._aborto_presumido_sem_confirmar(existente):
+                return 409, {"detail": "A coordenadora ainda está confirmando esta transferência com as agências "
+                                       "participantes. Tente de novo em instantes com a mesma Idempotency-Key "
+                                       "(não será transferido duas vezes).",
+                             "codigo": "EM_ANDAMENTO", "txId": tx_id}
             return self._status_http(existente), self.resumo(existente)
 
         valor = centavos_para_reais(centavos)
@@ -210,6 +225,13 @@ class Coordenador:
                            "novo mais tarde com a mesma Idempotency-Key (não será transferido duas vezes)."),
                 "codigo": "EM_ANDAMENTO",
                 "txId": coord["txId"], "coordenadorDaTransacao": coord.get("coordenadaPor")}
+
+    @staticmethod
+    def _aborto_presumido_sem_confirmar(coord: dict) -> bool:
+        """O ABORT presumido só é o resultado da transferência depois que os
+        participantes o aceitam: até lá, outra coordenadora pode ser a dona."""
+        return bool(coord.get("presumido")) and coord.get("coordenadaPor") is None and not all(
+            p.get("confirmou") for p in coord["participantes"])
 
     @staticmethod
     def _status_http(coord: dict) -> int:
@@ -306,6 +328,12 @@ class Coordenador:
             estado.registro.registrar("2PC_DECISAO_ENVIADA", vetor, {"txId": coord["txId"], "para": p["agencia"],
                                                                       "decisao": coord["decisao"],
                                                                       "tentativa": p["tentativas"]})
+        else:
+            # As outras tentativas não vão para o log, mas o vetor delas chega ao
+            # participante: ele é gravado no estado ANTES de sair, para o relógio
+            # não voltar atrás num reinício (regra T3; auditoria final, bug 4).
+            p["vetorEnvio"] = vetor
+            estado.duravel.salvar()
         corpo = {"txId": coord["txId"], "decisao": coord["decisao"], "coordenador": self.id, "vetorEnvio": vetor}
         try:
             async with asyncio.timeout(self.timeout):
@@ -325,6 +353,17 @@ class Coordenador:
             # Recusa definitiva: insistir não muda nada. Fica registrada e encerra.
             p["confirmou"] = True
             p["recusa"] = dados.get("codigo")
+            dona = dados.get("coordenadorDaTransacao")
+            if (dados.get("codigo") == "VINCULADA_A_OUTRO_COORDENADOR" and coord.get("presumido")
+                    and dona is not None and coord.get("coordenadaPor") is None):
+                # O aborto presumido não vale: outra líder coordenou este txId enquanto
+                # esta estava fora (bug 1 da auditoria). O resultado é o da dona; o
+                # comprovante ABORT deste aborto não deve ser publicado.
+                coord["coordenadaPor"] = dona
+                estado.duravel.outbox.pop(coord["txId"], None)
+                estado.registro.registrar("2PC_DELEGADA_A_OUTRA_COORDENADORA", estado.relogio.evento_local(),
+                                          {"txId": coord["txId"], "coordenadora": dona,
+                                           "motivo": "aborto presumido recusado pelo participante"})
             estado.registro.registrar("2PC_ENTREGA_RECUSADA", estado.relogio.evento_local(),
                                       {"txId": coord["txId"], "para": p["agencia"], "codigo": dados.get("codigo")})
 
@@ -361,6 +400,8 @@ class Coordenador:
                     "impressao": coord.get("impressao")}
         if coord.get("presumido"):
             resposta["presumido"] = True
+            if self._aborto_presumido_sem_confirmar(coord):
+                resposta["entregaPendente"] = True  # para o cliente, ainda não é definitivo
         if coord.get("vetorDecisao"):
             resposta["vetorEnvio"] = coord["vetorDecisao"]  # o participante em dúvida funde (ver acima)
         if coord.get("coordenadaPor") is not None:
@@ -372,12 +413,13 @@ class Coordenador:
     # ------------------------------------------------------------- ciclo de vida
     async def _laco(self) -> None:
         while True:
-            await asyncio.sleep(self.intervalo_reentrega)
+            # Entrega logo ao subir (o aborto presumido da recuperação), e depois a cada intervalo.
             try:
                 await self.reentregar_pendentes()
             except Exception as erro:  # noqa: BLE001 - o laço não pode morrer
                 print(f"[Agência {self.id}] erro na reentrega: {type(erro).__name__}", flush=True)
                 traceback.print_exc()
+            await asyncio.sleep(self.intervalo_reentrega)
 
     async def iniciar(self) -> None:
         self._tarefa = asyncio.create_task(self._laco())

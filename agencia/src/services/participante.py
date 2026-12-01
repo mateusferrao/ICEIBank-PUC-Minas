@@ -79,6 +79,10 @@ class Participante:
         self._tarefa: asyncio.Task | None = None
         self._avisou_bloqueio: set[str] = set()
         self._resolvendo = False
+        # PREPARADO lido do disco ao subir: a agência caiu depois de votar, então a
+        # transação já está em dúvida e a consulta à coordenadora é imediata, sem
+        # esperar `idade_minima` (seção 8.2 do roteiro; auditoria final, R3).
+        self._da_subida: set[str] = {p["txId"] for p in self._participacoes.values() if p["estado"] == PREPARADO}
 
     # ------------------------------------------------------------- ajudantes
     @property
@@ -222,7 +226,7 @@ class Participante:
             estado.registro.registrar("2PC_DECISAO_IGNORADA", estado.relogio.evento_local(),
                                       {"txId": tx_id, "decisao": decisao, "de": coordenador, "coordenador": dona})
             return {"erro": "Decisão de uma coordenadora que não é a desta transação.",
-                    "codigo": "VINCULADA_A_OUTRO_COORDENADOR"}
+                    "codigo": "VINCULADA_A_OUTRO_COORDENADOR", "coordenadorDaTransacao": dona}
 
         reais = [p for p in da_tx if p["estado"] != LAPIDE]
         contraria = ABORTADO if decisao == "COMMIT" else COMMITADO
@@ -262,11 +266,12 @@ class Participante:
             p["vetorDecisao"] = vetor
             aplicados.append((p, vetor, conta))
         # Saldo, reserva e estado da transação mudam juntos, numa gravação só.
-        estado.duravel.salvar()
-        for p, vetor, conta in aplicados:
-            estado.registro.registrar(f"2PC_{decisao}_APLICADO", vetor, self._detalhes(
+        # O evento do log vai na mesma gravação (o extrato vem do log).
+        estado.duravel.salvar_com_log(estado.registro, [
+            (f"2PC_{decisao}_APLICADO", vetor, self._detalhes(
                 p, novoSaldo=centavos_para_reais(conta["saldo_centavos"]),
                 reservado=centavos_para_reais(conta.get("reservado_centavos", 0))))
+            for p, vetor, conta in aplicados])
         self._avisou_bloqueio.discard(tx_id)
         # `aplicadas`: quantas operações esta decisão aplicou agora. Numa decisão
         # repetida é 0, e isso mostra a idempotência (Pergunta 6.6-2).
@@ -286,7 +291,8 @@ class Participante:
             agora = time.time()
             em_duvida: dict[str, int] = {}
             for p in list(self._participacoes.values()):
-                if p["estado"] == PREPARADO and agora - p.get("votoEm", 0) >= self.idade_minima:
+                if p["estado"] == PREPARADO and (agora - p.get("votoEm", 0) >= self.idade_minima
+                                                 or p["txId"] in self._da_subida):
                     em_duvida.setdefault(p["txId"], p["coordenador"])
             respostas = await asyncio.gather(*(self._perguntar(c, tx) for tx, c in em_duvida.items()))
             for (tx_id, coordenador), resposta in zip(em_duvida.items(), respostas):

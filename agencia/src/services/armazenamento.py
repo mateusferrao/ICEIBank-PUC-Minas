@@ -57,6 +57,10 @@ class EstadoDuravel:
         self.participacoes: dict[str, dict] = {}
         self.idempotencia: dict[str, dict] = {}
         self.outbox: dict[str, dict] = {}
+        # Eventos de log da última gravação, gravados junto com ela: se a agência
+        # cair entre salvar() e escrever o log, eles são escritos ao subir
+        # (salvar_com_log e recuperar_log; auditoria final, bug 5).
+        self.log_pendente: list[dict] = []
         self.carregar()
 
     def carregar(self) -> None:
@@ -74,6 +78,7 @@ class EstadoDuravel:
         self.participacoes = dict(dados.get("participacoes", {}))
         self.idempotencia = dict(dados.get("idempotencia", {}))
         self.outbox = dict(dados.get("outbox", {}))
+        self.log_pendente = list(dados.get("logPendente", []))
 
     def salvar(self) -> None:
         dados = {
@@ -82,6 +87,7 @@ class EstadoDuravel:
             "participacoes": self.participacoes,
             "idempotencia": self.idempotencia,
             "outbox": self.outbox,
+            "logPendente": self.log_pendente,
         }
         try:
             # ensure_ascii (padrão): o arquivo fica só com ASCII, e um texto estranho
@@ -108,6 +114,29 @@ class EstadoDuravel:
                 "a agência vai cair para não seguir com memória e disco diferentes."
             )
 
+    def salvar_com_log(self, registro, eventos: list[tuple[str, list[int], dict]]) -> None:
+        """Grava o estado e, em seguida, escreve `eventos` no log. Os eventos vão
+        junto na gravação: se a agência cair antes de escrever o log, o
+        recuperar_log da subida os escreve (o extrato vem do log)."""
+        self.log_pendente = [{"tipo": t, "timestampVetorial": v, "detalhes": d} for t, v, d in eventos]
+        self.salvar()
+        for tipo, vetor, detalhes in eventos:
+            registro.registrar(tipo, vetor, detalhes)
+        self.log_pendente = []  # já estão no log; a próxima gravação limpa o disco
+
+    def recuperar_log(self, registro) -> int:
+        """Na subida: escreve os eventos da última gravação que não chegaram ao log."""
+        if not self.log_pendente:
+            return 0
+        no_log = {(e.get("tipo"), tuple(e.get("timestampVetorial") or ())) for e in registro.ler_eventos()}
+        faltando = [e for e in self.log_pendente
+                    if (e["tipo"], tuple(e["timestampVetorial"])) not in no_log]
+        for e in faltando:
+            registro.registrar(e["tipo"], e["timestampVetorial"], e["detalhes"])
+        self.log_pendente = []
+        self.salvar()
+        return len(faltando)
+
     def vetores(self) -> list[list[int]]:
         """Todos os vetores guardados no estado (contas e registros do 2PC), para
         o relógio não voltar atrás num reinício (DECISOES, regra T3)."""
@@ -119,4 +148,7 @@ class EstadoDuravel:
             for chave in ("vetor", "vetorDecisao"):
                 if registro.get(chave):
                     achados.append(registro[chave])
+            for p in registro.get("participantes") or []:  # reentregas que não foram para o log
+                if p.get("vetorEnvio"):
+                    achados.append(p["vetorEnvio"])
         return achados

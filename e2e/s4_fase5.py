@@ -25,8 +25,8 @@ from pathlib import Path
 import httpx
 
 from compose import RAIZ, Relatorio, compose, esperar_lider, esperar_no_ar, eventos, login, pwsh, url
-from s4_fase4 import (agora, cenario_2, cenario_3, conta, em_duvida, esperar, invariante, reservas, soma,
-                      tipos_desde, transferir, trecho)
+from s4_fase4 import (cenario_2, cenario_3, conta, em_duvida, esperar, invariante, reservas, soma,
+                      tipos_desde, transferir)
 
 TOPICO = "arn:aws:sns:us-east-1:000000000000:iceibank-transferencias-concluidas"
 FILA = "http://localhost:4566/000000000000/comprovantes"  # QueueUrl no formato do LocalStack
@@ -204,17 +204,20 @@ def roteiro(rel: Relatorio) -> None:
                                        "decididaEm")}
     aws("sns", "publish", "--topic-arn", TOPICO, "--message", json.dumps(evento))
     aws("sns", "publish", "--topic-arn", TOPICO, "--message", json.dumps(evento))
-    processou = esperar(lambda: (objeto_s3(tx_ok) or {}).get("emitidoEm") != s3_antes["emitidoEm"]
-                        and mensagens_na_fila() == 0, 60, 2)
+    time.sleep(5)  # a Lambda consome as 2 mensagens
+    processou = esperar(lambda: mensagens_na_fila() == 0, 60, 2)
     depois = item_dynamo(tx_ok)
+    s3_depois = objeto_s3(tx_ok) or {}
     contagem = aws("dynamodb", "scan", "--table-name", "comprovantes", "--select", "COUNT", "--query", "Count",
                    "--output", "text").strip()
     rel.checar("10.2: o mesmo evento entregue mais 2 vezes (publicado de novo no SNS) é processado sem duplicar: "
                "o índice no DynamoDB continua um só e com o emitidoEm da 1ª vez (attribute_not_exists)",
                processou and depois == antes and contagem == "2",
                f"emitidoEm no DynamoDB {antes.get('emitidoEm')} -> {depois.get('emitidoEm')}; itens na tabela: {contagem}")
-    rel.nota("Na reentrega, o JSON do S3 é regravado (o PutObject não é condicional; o emitidoEm dele muda), "
-             "e o índice do DynamoDB, não. O comprovante continua um só por txId.")
+    rel.checar("10.2: o comprovante no S3 também não muda na reentrega (mesmo emitidoEm do índice; auditoria "
+               "final, bug 7: a Lambda grava o DynamoDB antes do S3)",
+               s3_depois.get("emitidoEm") == s3_antes["emitidoEm"] == depois.get("emitidoEm"),
+               f"S3 {s3_antes.get('emitidoEm')} -> {s3_depois.get('emitidoEm')}; DynamoDB {depois.get('emitidoEm')}")
 
     # --- 10.2: falha parcial no lote -> batchItemFailures ------------------------------
     tx_lote = f"lote-{uuid.uuid4()}"

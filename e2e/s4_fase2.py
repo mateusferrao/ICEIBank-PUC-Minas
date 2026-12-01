@@ -16,8 +16,7 @@ from pathlib import Path
 
 import httpx
 
-from compose import (CARREGAR_TOKEN, RAIZ, Relatorio, compose, esperar_lider, esperar_no_ar, eventos, health,
-                     interno, login, pwsh, subir_do_zero, tipos, url)
+from compose import (CARREGAR_TOKEN, Relatorio, compose, esperar_lider, esperar_no_ar, eventos, interno, login, pwsh, subir_do_zero, tipos, url)
 
 TAREFA_65 = r'''
 Get-Date

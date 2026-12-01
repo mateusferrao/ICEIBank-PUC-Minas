@@ -122,10 +122,8 @@ async def criar_conta(request: Request, body: CriarContaIn, usuario: UsuarioAute
         "vetor": ts,
     }
     estado.contas.salvar(conta)
-    estado.duravel.salvar()
-    estado.registro.registrar(
-        "CRIAR_CONTA", ts, {"id": body.id, "nomeAluno": body.nomeAluno, "saldoInicial": body.saldoInicial}
-    )
+    estado.duravel.salvar_com_log(estado.registro, [
+        ("CRIAR_CONTA", ts, {"id": body.id, "nomeAluno": body.nomeAluno, "saldoInicial": body.saldoInicial})])
     return conta_para_resposta(conta)
 
 
@@ -208,8 +206,8 @@ async def _deposito_ou_saque(request: Request, id: int, body: ValorIn, usuario: 
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
         detalhes["idempotencyKey"] = idempotency_key
-    estado.duravel.salvar()  # saldo e chave de idempotência gravados juntos
-    estado.registro.registrar(tipo, ts, detalhes)
+    # Saldo, chave de idempotência e o evento do log gravados juntos.
+    estado.duravel.salvar_com_log(estado.registro, [(tipo, ts, detalhes)])
     return resposta
 
 
@@ -257,9 +255,20 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
     if body.tipo != "TRANSFERENCIA" and body.idDestino is not None:
         raise HTTPException(status_code=422, detail="idDestino só vale para transferência.")
 
+    tx_id = None
+    ja_votou = False
+    if body.tipo == "TRANSFERENCIA":
+        tx_id = derivar_tx_id(usuario, "sync", f"{id}:{idempotency_key}" if idempotency_key else None)
+        # Reenvio de uma transferência que já chegou à votação (ex.: depois de um 503
+        # RESULTADO_INCERTO): o débito é desta agência, então a participação dela diz
+        # se o txId já foi votado. Nesse caso o vetor da conta pode ter mudado pelo
+        # próprio COMMIT, e comparar daria um conflito falso; quem responde é a
+        # coordenação, com o resultado real (auditoria final, bug 3).
+        ja_votou = idempotency_key is not None and bool(estado.participante.da_transacao(tx_id))
+
     vetor_conta = _vetor_comparado(estado, conta)
     relacao = comparar(body.vetorConhecido, vetor_conta)
-    if relacao != "IGUAIS":
+    if relacao != "IGUAIS" and not ja_votou:
         # A conta mudou desde a última leitura do app: não aplica às cegas e devolve
         # o estado real para o app decidir (no app: Reaplicar ou Descartar).
         estado.registro.registrar(
@@ -297,8 +306,7 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
         resposta = _resposta_com_vetor_do_modo(estado, conta)
         if chave:
             estado.idempotencia.concluir(chave, resposta, impressao)
-        estado.duravel.salvar()
-        estado.registro.registrar("SINCRONIZACAO_OFFLINE", ts, {**detalhes, **extra})
+        estado.duravel.salvar_com_log(estado.registro, [("SINCRONIZACAO_OFFLINE", ts, {**detalhes, **extra})])
         return resposta
 
     # Transferência (D25): Sprint 4, o mesmo 2PC do /transferencias. O vetor que o
@@ -307,7 +315,6 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
     # acima e o voto há esperas de rede.
     transferencia = TransferenciaIn(idOrigem=id, idDestino=body.idDestino, valor=body.valor)
     transferencias_controller.validar_antes(estado, transferencia, usuario)
-    tx_id = derivar_tx_id(usuario, "sync", f"{id}:{idempotency_key}" if idempotency_key else None)
     status, corpo = await transferencias_controller.executar(
         estado, tx_id=tx_id, id_origem=id, id_destino=body.idDestino,
         valor=transferencias_controller.centavos_ok(body.valor), usuario=usuario,
@@ -329,7 +336,7 @@ async def sincronizar(request: Request, id: int, body: SincronizarIn, usuario: U
     resposta = {**_resposta_com_vetor_do_modo(estado, conta), "mensagem": corpo["mensagem"], "txId": tx_id}
     if chave:
         estado.idempotencia.concluir(chave, resposta, impressao)
-    estado.duravel.salvar()
-    estado.registro.registrar("SINCRONIZACAO_OFFLINE", estado.relogio.evento_local(),
-                              {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor, "txId": tx_id})
+    estado.duravel.salvar_com_log(estado.registro, [(
+        "SINCRONIZACAO_OFFLINE", estado.relogio.evento_local(),
+        {"id": id, **extra, "idDestino": body.idDestino, "valor": body.valor, "txId": tx_id})])
     return resposta

@@ -28,7 +28,6 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-import time
 import traceback
 import uuid
 from datetime import datetime, timedelta, timezone
